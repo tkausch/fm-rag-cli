@@ -1,6 +1,6 @@
-# fm-rag
+# Apple Foundation Model based RAG Command Line Tool
 
-Ask questions about a folder of documents and get answers with sources, on your Mac.
+`fm-rag` lets you ask questions about a folder of documents and get answers with sources, on your Mac.
 
 ```
 $ fm-rag ~/Documents/handbook -q "How many vacation days do I get?"
