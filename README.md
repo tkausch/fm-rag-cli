@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/banner.svg" alt="fm-rag — Private, cited answers from your documents on macOS" width="100%"></p>
 
-# fm-rag — Private, cited answers from your documents on macOS
+# fm-rag
 
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
