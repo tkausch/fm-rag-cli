@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 560" width="720" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">How a question is answered</title>
+  <desc id="desc">Six steps: the question, Retriever.retrieve, Answerer.fit, Answerer.prompt, one LanguageModelSession streaming the answer from the on-device or Private Cloud Compute model, and the answer printed with its sources.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .t { font-size: 14px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+    .s { font-size: 12px; text-anchor: middle; dominant-baseline: central; }
+    .n { font-size: 12px; fill: #515151; dominant-baseline: central; }
+    .num { font-size: 12px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; }
+    .arrow { fill: none; stroke: #8a8a8a; stroke-width: 1.5; }
+    .ask rect { fill: #EEEDFE; stroke: #534AB7; } .ask .t { fill: #3C3489; } .ask .s { fill: #534AB7; }
+    .io rect { fill: #FFFFFF; stroke: #B5B5B5; } .io .t { fill: #1A1A1A; } .io .s { fill: #515151; }
+    .model rect { fill: #FAECE7; stroke: #993C1D; } .model .t { fill: #712B13; } .model .s { fill: #993C1D; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#8a8a8a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="720" height="560" rx="12" fill="#FFFFFF"/>
+  <text x="360" y="30" class="t" style="font-size:16px; fill:#1A1A1A">How a question is answered</text>
+
+  <!-- 1 -->
+  <g class="io"><rect x="60" y="52" width="270" height="52" rx="8"/>
+    <text x="195" y="70" class="t">Question</text>
+    <text x="195" y="88" class="s">-q "…" or the interactive prompt</text></g>
+  <circle cx="40" cy="78" r="11" fill="#6b6b6b"/><text x="40" y="78" class="num">1</text>
+  <text x="360" y="70" class="n">FMRag.ask passes it to the retriever.</text>
+  <text x="360" y="88" class="n">One question at a time, no memory of earlier ones.</text>
+
+  <!-- 2 -->
+  <g class="ask"><rect x="60" y="124" width="270" height="52" rx="8"/>
+    <text x="195" y="142" class="t">Retriever.retrieve</text>
+    <text x="195" y="160" class="s">Search terms → Spotlight → BM25</text></g>
+  <circle cx="40" cy="150" r="11" fill="#534AB7"/><text x="40" y="150" class="num">2</text>
+  <text x="360" y="142" class="n">Up to 200 Spotlight matches, ranked with BM25.</text>
+  <text x="360" y="160" class="n">Keeps the top-k: 6 on-device, 15 private-cloud.</text>
+
+  <!-- 3 -->
+  <g class="ask"><rect x="60" y="196" width="270" height="52" rx="8"/>
+    <text x="195" y="214" class="t">Answerer.fit</text>
+    <text x="195" y="232" class="s">As many passages as fit the window</text></g>
+  <circle cx="40" cy="222" r="11" fill="#534AB7"/><text x="40" y="222" class="num">3</text>
+  <text x="360" y="214" class="n">Adds passages while the prompt stays under</text>
+  <text x="360" y="232" class="n">contextSize − 900 tokens, measured with tokenCount(for:).</text>
+
+  <!-- 4 -->
+  <g class="ask"><rect x="60" y="268" width="270" height="52" rx="8"/>
+    <text x="195" y="286" class="t">Answerer.prompt</text>
+    <text x="195" y="304" class="s">Numbered passages + question</text></g>
+  <circle cx="40" cy="294" r="11" fill="#534AB7"/><text x="40" y="294" class="num">4</text>
+  <text x="360" y="286" class="n">"[1] (path) passage … Question: …"</text>
+  <text x="360" y="304" class="n">With no passages: "(none found)", so the model declines.</text>
+
+  <!-- 5 -->
+  <g class="ask"><rect x="60" y="356" width="270" height="64" rx="8"/>
+    <text x="195" y="374" class="t">LanguageModelSession</text>
+    <text x="195" y="393" class="s">init(model:instructions:)</text>
+    <text x="195" y="409" class="s">.streamResponse(to: prompt)</text></g>
+  <circle cx="40" cy="388" r="11" fill="#534AB7"/><text x="40" y="388" class="num">5</text>
+  <g class="model"><rect x="370" y="340" width="320" height="40" rx="8"/>
+    <text x="530" y="353" class="t" style="font-size:13px">On-device (default)</text>
+    <text x="530" y="369" class="s">SystemLanguageModel.default · stays on the Mac</text></g>
+  <g class="model"><rect x="370" y="396" width="320" height="40" rx="8"/>
+    <text x="530" y="409" class="t" style="font-size:13px">--model private-cloud</text>
+    <text x="530" y="425" class="s">PrivateCloudComputeLanguageModel · sent to Apple</text></g>
+  <path class="arrow" d="M330 388 H350 V360 H368" marker-end="url(#a)"/>
+  <path class="arrow" d="M350 388 V416 H368" marker-end="url(#a)"/>
+
+  <!-- 6 -->
+  <g class="io"><rect x="60" y="456" width="270" height="52" rx="8"/>
+    <text x="195" y="474" class="t">Answer + Sources</text>
+    <text x="195" y="492" class="s">Streamed to stdout, then [n] path</text></g>
+  <circle cx="40" cy="482" r="11" fill="#6b6b6b"/><text x="40" y="482" class="num">6</text>
+  <text x="360" y="474" class="n">Only passages that reached the prompt are listed,</text>
+  <text x="360" y="492" class="n">so every [n] in the answer matches a source.</text>
+
+  <path class="arrow" d="M195 104 V122" marker-end="url(#a)"/>
+  <path class="arrow" d="M195 176 V194" marker-end="url(#a)"/>
+  <path class="arrow" d="M195 248 V266" marker-end="url(#a)"/>
+  <path class="arrow" d="M195 320 V354" marker-end="url(#a)"/>
+  <path class="arrow" d="M195 420 V454" marker-end="url(#a)"/>
+
+  <text x="360" y="538" class="n" style="text-anchor:middle; fill:#6b6b6b">A new session for every question · instructions: answer only from the passages, cite [n]</text>
+</svg>

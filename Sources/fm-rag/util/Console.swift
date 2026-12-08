@@ -14,6 +14,9 @@ func log(_ message: String) {
 /// Write the message as a complete sentence that says what is wrong and, if possible, what
 /// to do about it. Errors from system frameworks are printed with their own description.
 struct CLIError: Error, CustomStringConvertible {
+    /// The message shown after `Error: `.
     let description: String
+
+    /// Creates the error with the message to show.
     init(_ description: String) { self.description = description }
 }

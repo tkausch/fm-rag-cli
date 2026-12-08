@@ -39,6 +39,7 @@ import Foundation
 /// document the option in the README's options table as well.
 @main
 struct FMRag: AsyncParsableCommand {
+    /// Command name, one-line summary and description shown by `fm-rag --help`.
     static let configuration = CommandConfiguration(
         commandName: "fm-rag",
         abstract: "Ask questions about a folder of documents, answered on-device.",
@@ -54,9 +55,11 @@ struct FMRag: AsyncParsableCommand {
         completion: .directory,
         transform: { URL(filePath: ($0 as NSString).expandingTildeInPath).standardizedFileURL }
     )
+    /// The folder to index and ask about; absolute and standardised.
     var directory: URL
 
     @Option(name: .shortAndLong, help: "Answer one question and exit (default: interactive prompt).")
+    /// The question to answer; `nil` starts the interactive prompt.
     var question: String?
 
     @Option(name: .shortAndLong, help: ArgumentHelp(
@@ -64,21 +67,27 @@ struct FMRag: AsyncParsableCommand {
         discussion: "on-device: Apple's on-device model; nothing leaves the Mac. private-cloud: Apple's larger "
             + "server model on Private Cloud Compute; the question and retrieved passages are sent to Apple.",
         valueName: "model"))
+    /// The language model that writes the answers.
     var model: Answerer.Backend = .onDevice
 
     @Option(name: [.customShort("k"), .long],
             help: "Most passages to retrieve per question (default: 6 on-device, 15 private-cloud).")
+    /// Most passages per question; `nil` uses ``Answerer/Backend/defaultTopK``.
     var topK: Int?
 
     @Flag(help: "Drop the index for this directory and build it again.")
+    /// Empty the index first and index every file again.
     var rebuild = false
 
     @Flag(help: "Build or update the index, then exit.")
+    /// Update the index and exit without loading the model.
     var indexOnly = false
 
     @Flag(name: .shortAndLong, help: "Show indexed files, search terms and retrieved passages.")
+    /// Print indexed files, search terms and scores on stderr.
     var verbose = false
 
+    /// Rejects a missing directory and a non-positive `--top-k` before anything runs.
     func validate() throws {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDir), isDir.boolValue else {
@@ -87,41 +96,59 @@ struct FMRag: AsyncParsableCommand {
         if let topK, topK <= 0 { throw ValidationError("--top-k must be a positive number.") }
     }
 
+    /// Indexes the folder, then answers ``question`` or reads questions until an empty line.
+    ///
+    /// - Throws: ``CLIError`` when the model is unavailable or no document is readable;
+    ///   errors from the store or Spotlight when indexing fails.
     func run() async throws {
-        let root = directory
-        let answerer = Answerer(backend: model)
-        if !indexOnly {
-            try answerer.checkAvailability()
-            if model == .privateCloud {
-                log("Using the Private Cloud Compute model: questions and retrieved passages are sent to Apple's servers.")
-            }
-        }
-
-        // 1. Index
-        let spotlight = SpotlightIndex(domain: Store.id(for: root))
-        var store = Store.load(for: root)
-        log("Indexing \(root.path) …")
-        let started = Date()
-        let report = try await Indexer(root: root, spotlight: spotlight, verbose: verbose)
-            .run(store: &store, rebuild: rebuild)
-        log(String(format: "Index ready in %.1fs: %d files (%d new, %d changed, %d removed, %d unchanged, %d unreadable), %d passages.",
-                   Date().timeIntervalSince(started), store.files.count, report.added, report.updated,
-                   report.removed, report.unchanged, report.skipped, store.chunks.count))
+        let answerer = try makeAnswerer()
+        let (spotlight, store) = try await updateIndex()
         if indexOnly { return }
-        guard !store.chunks.isEmpty else { throw CLIError("No readable documents found in \(root.path).") }
+        guard try store.chunkCount > 0 else { throw CLIError("No readable documents found in \(directory.path).") }
 
-        // 2. Ask
         let retriever = Retriever(spotlight: spotlight, store: store)
         if let question {
             // One question: a failed answer is a failed run.
             guard await ask(question, retriever: retriever, answerer: answerer) else { throw ExitCode.failure }
-            return
+        } else {
+            await askInteractively(retriever: retriever, answerer: answerer)
         }
+    }
+
+    // MARK: - Steps of run()
+
+    /// Creates the answerer and, unless `--index-only`, checks that its model can be used now.
+    private func makeAnswerer() throws -> Answerer {
+        let answerer = Answerer(backend: model)
+        guard !indexOnly else { return answerer }
+        try answerer.checkAvailability()
+        if model == .privateCloud {
+            log("Using the Private Cloud Compute model: questions and retrieved passages are sent to Apple's servers.")
+        }
+        return answerer
+    }
+
+    /// Opens the folder's Spotlight index and store, brings both up to date and prints a summary.
+    private func updateIndex() async throws -> (SpotlightIndex, Store) {
+        let spotlight = SpotlightIndex(domain: Store.id(for: directory))
+        let store = try Store(for: directory)
+        log("Indexing \(directory.path) …")
+        let started = Date()
+        let report = try await Indexer(root: directory, spotlight: spotlight, verbose: verbose)
+            .run(store: store, rebuild: rebuild)
+        log(String(format: "Index ready in %.1fs: %d files (%d new, %d changed, %d removed, %d unchanged, %d unreadable), %d passages.",
+                   Date().timeIntervalSince(started), try store.fileCount, report.added, report.updated,
+                   report.removed, report.unchanged, report.skipped, try store.chunkCount))
+        return (spotlight, store)
+    }
+
+    /// Reads questions from stdin and answers each until an empty line or Ctrl-D.
+    private func askInteractively(retriever: Retriever, answerer: Answerer) async {
         print("Ask a question about your documents (empty line or Ctrl-D to quit).")
         while true {
             print("\n> ", terminator: "")
             fflush(stdout)
-            guard let line = readLine()?.trimmingCharacters(in: .whitespaces), !line.isEmpty else { break }
+            guard let line = readLine()?.trimmingCharacters(in: .whitespaces), !line.isEmpty else { return }
             await ask(line, retriever: retriever, answerer: answerer)
         }
     }
@@ -135,20 +162,24 @@ struct FMRag: AsyncParsableCommand {
             log("search terms: \(terms.joined(separator: ", ")) — via \(source.rawValue), \(hits.count) passages")
         }
         do {
-            let used = try await answerer.answer(question, hits: hits)
-            if !used.isEmpty {
-                print("\nSources:")
-                for (i, hit) in used.enumerated() {
-                    let score = verbose ? String(format: "  (score %.2f)", hit.score) : ""
-                    print("  [\(i + 1)] \(hit.chunk.path), part \(hit.chunk.ordinal + 1)\(score)")
-                }
-            }
+            printSources(try await answerer.answer(question, hits: hits))
+            return true
         } catch {
             log("Error: \(error)")
             return false
         }
-        return true
+    }
+
+    /// Prints the passages the answer was based on as `[n] path, part m`, numbered like the citations.
+    private func printSources(_ used: [Retriever.Hit]) {
+        guard !used.isEmpty else { return }
+        print("\nSources:")
+        for (i, hit) in used.enumerated() {
+            let score = verbose ? String(format: "  (score %.2f)", hit.score) : ""
+            print("  [\(i + 1)] \(hit.chunk.path), part \(hit.chunk.ordinal + 1)\(score)")
+        }
     }
 }
 
+/// Lets `--model` parse `on-device` and `private-cloud` from the raw values.
 extension Answerer.Backend: ExpressibleByArgument {}

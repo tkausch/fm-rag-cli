@@ -214,17 +214,18 @@ In all these cases `--model on-device` still works.
 
 ## How it works
 
-```
- question ──► key words ──► Spotlight query ──► BM25 ranking ──► top passages ──► on-device model ──► answer + sources
-                                  ▲
- folder ──► extract text ──► split into passages ──► Core Spotlight index
-```
+![fm-rag architecture: the index path writes a per-folder Spotlight index and a store; the ask path searches them and asks the language model](docs/images/architecture.svg)
 
-1. **Indexing.** Each file's text is split into passages of about 1,000 characters. Each passage overlaps the previous one by about 150 characters, so a sentence on a boundary isn't lost. Every passage goes into a private Core Spotlight index that belongs to this folder.
-2. **Retrieval.** The question is reduced to its content words plus their dictionary forms: "backups" also searches for "backup". Common English and German words such as "the" or "und" are dropped. Spotlight finds passages that contain any of these words, ignoring case and accents, and BM25, a standard relevance formula, ranks them.
-3. **Answering.** The best passages go into the prompt, as many as fit the selected model's context window. The model is told to answer only from them, to cite them as `[n]`, to say so when the documents don't cover the question, and to reply in the language of the question.
+1. **Indexing.** Each file's text is split into passages of about 1,000 characters. Each passage overlaps the previous one by about 150 characters, so a sentence on a boundary isn't lost. Every passage goes into a private Core Spotlight index that belongs to this folder, and its text goes into a small SQLite database, the store. The store also remembers each file's date and size, so the next run reindexes only changed files.
+2. **Retrieval.** The question is reduced to its content words plus their dictionary forms: "backups" also searches for "backup". Common English and German words such as "the" or "und" are dropped. Spotlight finds passages that contain any of these words, ignoring case and accents; their text is read from the store, and BM25, a standard relevance formula, ranks them. Right after indexing, when Spotlight may not have caught up yet, fm-rag searches the store directly instead.
+3. **Answering.** The best passages go into the prompt, as many as fit the selected model's context window. The model is called once per question, in a new session, without tools. It is told to answer only from the passages, to cite them as `[n]`, to say so when the documents don't cover the question, and to reply in the language of the question.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
+![How a question is answered, in six steps from the question to the answer with sources](docs/images/ask-flow.svg)
+
+More detail:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the architecture in Markdown.
+- [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf): the full architecture document with diagrams (LaTeX source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
 
 ## Where data is stored
 
@@ -233,9 +234,11 @@ Each folder gets its own index, identified by a short hash of its absolute path:
 | What | Where |
 |---|---|
 | Spotlight index | Core Spotlight index named `fm-rag-<hash>`, written under the tool's bundle identifier `li.kausch.fm-rag` |
-| Local store (file dates, passage text) | `~/Library/Application Support/fm-rag/<hash>.json` |
+| Local store: indexed files (dates and sizes) and passage text, in an SQLite database | `~/Library/Application Support/fm-rag/<hash>.sqlite` (plus `-wal` and `-shm` files) |
 
 Your documents are never modified.
+
+Earlier versions kept the store in `<hash>.json` files. They are no longer read; fm-rag indexes each folder once more, and you can delete the old `.json` files.
 
 The index follows the folder's path. If you move or rename the folder, fm-rag treats it as a new folder and indexes it again. The old index stays behind until you clean it up.
 
@@ -306,20 +309,39 @@ fm-rag --generate-completion-script zsh > ~/.zsh/completion/_fm-rag
 swift build                                   # debug build
 .build/debug/fm-rag ./SomeFolder -v           # run
 swift build -c release                        # optimised build
+swift test                                    # unit tests (Swift Testing)
 ```
 
-The only dependency is [swift-argument-parser](https://github.com/apple/swift-argument-parser), which handles parsing, `--help` and shell completion. The first `swift build` fetches it, and `Package.resolved` pins the version. The code is in `Sources/fm-rag/`:
+The only dependency is [swift-argument-parser](https://github.com/apple/swift-argument-parser), which handles parsing, `--help` and shell completion. The first `swift build` fetches it, and `Package.resolved` pins the version. The code is in `Sources/fm-rag/`, one folder per layer:
 
 | File | Responsibility |
 |---|---|
 | `FMRag.swift` | `@main` command: options (ArgumentParser), validation, the index-then-ask flow, interactive mode |
-| `Indexer.swift` | Walks the folder, detects changes, keeps the index in sync |
-| `TextExtractor.swift` | Reads text from each supported file type |
-| `Chunker.swift` | Splits text into overlapping passages |
-| `SpotlightIndex.swift` | Adds, deletes and queries the Core Spotlight index |
-| `Store.swift` | Local JSON store of file dates and passage text |
+| **`indexing/`** | **Index path: folder → passages in Spotlight and the store** |
+| `FileWalker.swift` | Lists the readable documents in the folder |
+| `Extractor.swift` | Reads text from each supported file type |
+| `Chunker.swift` | Splits text into overlapping passages with `NLTokenizer` (paragraphs, sentences, words) |
+| `Indexer.swift` | Detects changes, keeps the Spotlight index and the store in sync |
+| **`ask/`** | **Ask path: question → passages → answer** |
 | `Retriever.swift` | Extracts search terms, queries Spotlight, ranks with BM25 |
 | `Answerer.swift` | Fits passages into the context window, prompts the model, streams the answer |
-| `Console.swift` | Shared terminal helpers: `log` to stderr and `CLIError` |
+| **`model/`** | **Where passages live** |
+| `SpotlightIndex.swift` | Adds, deletes and queries the folder's Core Spotlight index |
+| `Store.swift` | Indexed files (dates and sizes) and passage text per folder, in SQLite |
+| **`util/`** | **Helpers without fm-rag knowledge** |
+| `SQLiteDatabase.swift` | Small wrapper around the system SQLite library, used by `Store` |
+| `Console.swift` | `log` to stderr and `CLIError` |
+
+Every type and method has a short doc comment; Xcode shows them in Quick Help (⌥-click).
+
+Tests live in `Tests/fm-ragTests/` (Swift Testing):
+
+- `ChunkerTests.swift` checks passage size, verbatim slices, order and progress, paragraph, sentence and word boundaries (Markdown lists, Windows line endings, abbreviations such as "Dr." and German "z. B.", Japanese text without spaces), hard cuts, overlap and custom parameters.
+- `ExtractorTests.swift` checks which extensions are supported (including `UTType` fallbacks and case), UTF-8, UTF-16 and Latin-1 text, trimming, empty and missing files, Word, OpenDocument, RTF and HTML documents, PDFs with and without a text layer, and mislabelled files.
+- `FileWalkerTests.swift` checks filtering, nested and relative paths, sort order, special characters in names, hidden files, skipped build folders, packages, and root paths with a trailing slash, `..` or a symlink.
+- `StoreTests.swift` checks the folder ID (pinned value, format, equivalent paths, symlinks), the database location, opening, reopening and foreign or corrupt databases, file records with exact dates, atomic replace, removal, passage lookup by ID (including batches over SQLite's parameter limit), average length, text round trips and the fallback term search. It uses in-memory databases or a temporary directory, never Application Support.
+- `SQLiteDatabaseTests.swift` checks binding and reading every value type, statement reuse, scalars, commit and rollback, SQL injection safety and error messages.
+
+If `swift test` fails with *"plugin for module 'TestingMacros' not found"*, the Command Line Tools toolchain is selected. Run the tests with Xcode's toolchain instead: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`, or switch for good with `sudo xcode-select -s /Applications/Xcode.app`.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the design decisions, data formats and extension points.

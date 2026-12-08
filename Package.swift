@@ -24,6 +24,11 @@ let package = Package(
                     "-Xlinker", "Support/Info.plist",
                 ])
             ]
-        )
+        ),
+        .testTarget(
+            name: "fm-ragTests",
+            dependencies: ["fm-rag"],
+            path: "Tests/fm-ragTests"
+        ),
     ]
 )

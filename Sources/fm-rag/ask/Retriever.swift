@@ -14,10 +14,11 @@ import NaturalLanguage
 ///    `backup`). Terms are folded to lowercase without diacritics; words shorter than three
 ///    characters and common English and German stop words are dropped.
 /// 2. **Candidates.** ``SpotlightIndex/search(terms:limit:)`` returns up to
-///    ``candidateLimit`` passages containing at least one term. IDs that the ``Store`` doesn't
-///    know (left over from an interrupted run) are discarded. If nothing remains, which is
-///    normal right after indexing while Spotlight catches up, every stored passage becomes a
-///    candidate instead. ``Source`` records which path was taken.
+///    ``spotlightLimit`` passage IDs containing at least one term, and only those passages
+///    are read from the ``Store``. IDs the store doesn't know (left over from an interrupted
+///    run) are discarded. If nothing remains, which is normal right after indexing while
+///    Spotlight catches up, ``Store/chunks(matchingAnyOf:)`` scans the stored passages for
+///    the terms instead. ``Source`` records which path was taken.
 /// 3. **Ranking.** Candidates are scored with Okapi BM25 (`k1 = 1.2`, `b = 0.75`) and the
 ///    best `topK` with a positive score are returned.
 ///
@@ -28,7 +29,7 @@ import NaturalLanguage
 /// - Each passage is scored on its text plus its file path, so naming a file in the
 ///   question favours that file.
 /// - Document frequency (for IDF) is computed over the candidate set; average passage
-///   length over the whole store.
+///   length over the whole store (``Store/averageLength``, one SQL aggregate).
 ///
 /// ## Limitations
 ///
@@ -47,13 +48,16 @@ import NaturalLanguage
 /// // hits:   [Hit(id: "…:ops/backups.md#0", score: 1.12, …), …]
 /// ```
 ///
-/// - Note: `Retriever` holds a snapshot of the store; create it after indexing finishes.
+/// - Note: `Retriever` reads the store on every question; create it after indexing finishes.
+///   A store error (a damaged database) is treated like finding nothing.
 /// - SeeAlso: ``Answerer``, which turns the hits into an answer.
 struct Retriever {
+    /// The folder's Spotlight index, searched first.
     let spotlight: SpotlightIndex
+    /// The folder's store, which turns Spotlight IDs into passage text.
     let store: Store
     /// Most Spotlight matches to rank; more are ignored.
-    var candidateLimit = 200
+    var spotlightLimit = 200
 
     /// One ranked passage: its Spotlight/store ID, the passage itself, and its BM25 score.
     /// Scores are only comparable within one query.
@@ -70,28 +74,26 @@ struct Retriever {
         let terms = Self.terms(in: question)
         guard !terms.isEmpty else { return ([], .local, terms) }
 
-        var candidateIDs = (try? await spotlight.search(terms: terms, limit: candidateLimit)) ?? []
+        let ids = (try? await spotlight.search(terms: terms, limit: spotlightLimit)) ?? []
+        var candidates = (try? store.chunks(ids: ids)) ?? []
         var source = Source.spotlight
-        candidateIDs = candidateIDs.filter { store.chunks[$0] != nil }
-        if candidateIDs.isEmpty {
+        if candidates.isEmpty {
             // Spotlight indexes asynchronously; right after (re)indexing it may not answer yet.
-            candidateIDs = Array(store.chunks.keys)
+            candidates = (try? store.chunks(matchingAnyOf: terms)) ?? []
             source = .local
         }
 
-        let hits = rank(candidateIDs, terms: terms)
+        let hits = rank(candidates, terms: terms)
         return (Array(hits.prefix(topK)), source, terms)
     }
 
     /// Okapi BM25 with prefix matching, so "index" also matches "indexing".
-    private func rank(_ ids: [String], terms: [String]) -> [Hit] {
+    private func rank(_ passages: [(id: String, chunk: Store.Chunk)], terms: [String]) -> [Hit] {
         let k1 = 1.2, b = 0.75
-        let n = Double(max(store.chunks.count, 1))
-        let avgLength = store.chunks.values.reduce(0.0) { $0 + Double($1.text.count) } / n
+        let avgLength = max((try? store.averageLength) ?? 1, 1)
 
         // Count each term's occurrences once per candidate.
-        let candidates = ids.compactMap { id -> (id: String, chunk: Store.Chunk, tf: [String: Int])? in
-            guard let chunk = store.chunks[id] else { return nil }
+        let candidates = passages.map { id, chunk -> (id: String, chunk: Store.Chunk, tf: [String: Int]) in
             let tokens = Self.tokens(in: chunk.text + " " + chunk.path)
             var tf: [String: Int] = [:]
             for term in terms {

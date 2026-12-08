@@ -1,0 +1,888 @@
+% fm-rag – Architecture and design
+% Build with:  latexmk -lualatex fm-rag-architecture.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage[british]{babel}
+\usepackage[autostyle]{csquotes}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{array}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,calc,fit}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{5pt}
+\captionsetup{font=small,labelfont=bf}
+
+% ---------------------------------------------------------------- Colours
+\definecolor{idxfill}{HTML}{E1F5EE}\definecolor{idxdraw}{HTML}{0F6E56}\definecolor{idxtext}{HTML}{085041}
+\definecolor{stofill}{HTML}{FAECE7}\definecolor{stodraw}{HTML}{993C1D}\definecolor{stotext}{HTML}{712B13}
+\definecolor{askfill}{HTML}{EEEDFE}\definecolor{askdraw}{HTML}{534AB7}\definecolor{asktext}{HTML}{3C3489}
+\definecolor{codebg}{HTML}{F6F6F4}\definecolor{codekw}{HTML}{8E2B7A}\definecolor{codecm}{HTML}{6B7A6B}
+\definecolor{codestr}{HTML}{B3401F}
+
+% ---------------------------------------------------------------- Code
+\lstdefinelanguage{Swift}{
+  morekeywords={struct,enum,case,let,var,func,return,guard,else,if,for,in,where,try,await,async,throws,
+    static,private,import,init,self,Self,nil,true,false,some,any,do,catch,throw,while,break,continue},
+  sensitive=true,
+  morecomment=[l]{//},
+  morestring=[b]",
+}
+\lstset{
+  language=Swift,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecm}\itshape,
+  stringstyle=\color{codestr},
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{codebg},
+  framesep=4pt, xleftmargin=4pt, xrightmargin=4pt,
+  columns=fullflexible, keepspaces=true,
+  breaklines=true, showstringspaces=false,
+}
+\newcommand{\code}[1]{\texttt{#1}}
+
+% ---------------------------------------------------------------- TikZ styles
+\tikzset{
+  box/.style={draw, rounded corners=4pt, line width=0.6pt, align=center,
+              minimum width=4.4cm, minimum height=1.25cm, font=\small},
+  idx/.style={box, fill=idxfill, draw=idxdraw, text=idxtext},
+  sto/.style={box, fill=stofill, draw=stodraw, text=stotext},
+  ask/.style={box, fill=askfill, draw=askdraw, text=asktext},
+  io/.style={box, fill=white, draw=black!35, text=black!85},
+  arr/.style={-{Stealth[length=2.2mm]}, draw=black!45, line width=0.8pt},
+  note/.style={font=\footnotesize, text=black!65, align=left},
+  num/.style={circle, fill=#1, text=white, font=\footnotesize\bfseries, inner sep=0pt, minimum size=5mm},
+  decision/.style={diamond, aspect=2.4, draw=idxdraw, fill=white, text=idxtext,
+                   font=\footnotesize, align=center, inner sep=1pt, line width=0.6pt},
+}
+
+\title{\textbf{fm-rag}\\[4pt]\large Architecture and design of a local RAG tool\\
+       with Core Spotlight and Apple Foundation Models}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent fm-rag answers questions about a folder of documents and names its sources.
+It is a command-line program written in Swift that uses only Apple frameworks:
+Core Spotlight for search, NaturalLanguage for language processing, SQLite for its local
+store and Foundation Models for the answer. By default everything runs on the Mac.
+This document describes the components of fm-rag, how each one is built and how they
+work together.
+\end{abstract}
+
+\tableofcontents
+
+% =====================================================================
+\section{Introduction}
+
+fm-rag is a \emph{retrieval-augmented generation} (RAG) tool: instead of asking a language
+model directly, it first looks up the matching passages in your own documents and gives
+only those to the model. The model writes an answer from them and cites the passages it
+used as \code{[1]}, \code{[2]}.
+
+\begin{lstlisting}[language={}]
+$ fm-rag ~/Documents/handbook -q "How many vacation days do I get?"
+Indexing /Users/me/Documents/handbook ...
+Index ready in 0.4s: 42 files (0 new, 1 changed, 0 removed, 41 unchanged,
+  0 unreadable), 318 passages.
+Employees get 25 days of paid vacation per year. Unused days can be carried
+over until March 31 [1].
+
+Sources:
+  [1] policies/vacation.md, part 1
+\end{lstlisting}
+
+\subsection*{Goals}
+\begin{itemize}
+  \item \textbf{Local and private.} Indexing, search and (by default) the answer run on
+        the Mac. A request leaves the device only with \code{--model private-cloud}.
+  \item \textbf{System frameworks only.} The single external dependency is
+        \code{swift-argument-parser} for the command line.
+  \item \textbf{Traceable answers.} Every answer lists exactly the passages the model saw.
+  \item \textbf{Fast reruns.} After the first run only changed files are read again; a
+        rerun usually takes well under a second.
+\end{itemize}
+
+% =====================================================================
+\section{Overview}
+
+fm-rag consists of two paths that share two stores (Figure~\ref{fig:architecture}):
+
+\begin{itemize}
+  \item The \textbf{index path} walks the folder, extracts the text from the files, splits
+        it into passages and keeps a Core Spotlight index and a local SQLite store up to date.
+  \item The \textbf{ask path} finds the best passages for a question, builds a prompt from
+        them and lets the language model write the answer.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+  % CLI
+  \node[io, minimum width=6.4cm] (cli) at (5.2,2.1)
+       {\textbf{FMRag} (command line)\\\footnotesize options, index first, then ask};
+  % Index path
+  \node[idx] (fw)  at (0,0)    {\textbf{FileWalker}\\\footnotesize Lists readable files};
+  \node[idx] (ex)  at (0,-1.7) {\textbf{Extractor}\\\footnotesize PDF, Word, RTF, HTML, text};
+  \node[idx] (ch)  at (0,-3.4) {\textbf{Chunker}\\\footnotesize Passages of about 1000 characters};
+  \node[idx] (sxi) at (0,-5.1) {\textbf{Indexer}\\\footnotesize Changed files only};
+  % Stores
+  \node[sto] (spi) at (5.2,-1.7) {\textbf{Spotlight index}\\\footnotesize \code{fm-rag-<id>}, one per folder};
+  \node[sto] (sto) at (5.2,-5.1) {\textbf{Store} (\code{<id>.sqlite})\\\footnotesize Files + passage text};
+  % Ask path
+  \node[ask] (ret) at (10.4,0)    {\textbf{Retriever}\\\footnotesize Search terms, Spotlight, BM25};
+  \node[ask] (ans) at (10.4,-1.7) {\textbf{Answerer}\\\footnotesize Fit passages, prompt};
+  \node[ask] (lms) at (10.4,-3.4) {\textbf{LanguageModelSession}\\\footnotesize Streams the answer};
+  \node[ask, minimum height=1.5cm] (mod) at (10.4,-5.2)
+       {\textbf{Language model}\\\footnotesize On-device (default)\\\footnotesize or Private Cloud Compute};
+
+  \draw[arr] ([xshift=-1.6cm]cli.south) -- ++(0,-0.45) -| (fw.north)
+        node[pos=0.25, above, note] {1.\ index};
+  \draw[arr, {Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}] ([xshift=1.6cm]cli.south) -- ++(0,-0.45) -| (ret.north)
+        node[pos=0.25, above, note] {2.\ ask};
+  \foreach \a/\b in {fw/ex, ex/ch, ch/sxi, ret/ans, ans/lms, lms/mod} \draw[arr] (\a) -- (\b);
+
+  \draw[arr] ([yshift=0.25cm]sxi.east) -- ++(0.35,0) |- (spi.west);
+  \draw[arr] ([yshift=-0.2cm]sxi.east) -- ([yshift=-0.2cm]sto.west);
+  \draw[arr] ([yshift=0.25cm]ret.west) -- ++(-0.55,0) |- (spi.east);
+  \draw[arr] ([yshift=-0.25cm]ret.west) -- ++(-0.3,0) |- (sto.east);
+
+  % Legend
+  \begin{scope}[yshift=-6.8cm]
+    \node[draw=idxdraw, fill=idxfill, minimum size=3mm, inner sep=0pt, rounded corners=1pt] at (-1.9,0) {};
+    \node[note, anchor=west] at (-1.6,0) {Index path};
+    \node[draw=stodraw, fill=stofill, minimum size=3mm, inner sep=0pt, rounded corners=1pt] at (3.3,0) {};
+    \node[note, anchor=west] at (3.6,0) {Stores};
+    \node[draw=askdraw, fill=askfill, minimum size=3mm, inner sep=0pt, rounded corners=1pt] at (8.5,0) {};
+    \node[note, anchor=west] at (8.8,0) {Ask path};
+  \end{scope}
+\end{tikzpicture}
+\caption{Components of fm-rag. Everything runs on the Mac except the Private Cloud Compute model.}
+\label{fig:architecture}
+\end{figure}
+
+Table~\ref{tab:components} lists each component's job, the frameworks it uses and its
+source file in \code{Sources/fm-rag/}. The folders follow the layers: \code{indexing/}
+for the index path, \code{ask/} for the ask path, \code{model/} for the two stores and
+\code{util/} for helpers that know nothing about fm-rag.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l Y l l@{}}
+\toprule
+\textbf{Component} & \textbf{Job} & \textbf{Frameworks} & \textbf{File} \\
+\midrule
+\code{FMRag}            & Entry point, options, flow                  & ArgumentParser   & \code{FMRag.swift} \\
+\code{FileWalker}       & Find the readable files in the folder       & Foundation       & \code{indexing/} \\
+\code{Extractor}        & Read the text of each file format           & PDFKit, AppKit   & \code{indexing/} \\
+\code{Chunker}          & Split text into overlapping passages        & NaturalLanguage  & \code{indexing/} \\
+\code{Indexer}          & Sync index and store with the folder        & Foundation       & \code{indexing/} \\
+\code{Retriever}        & Search terms, candidates, BM25 ranking      & NaturalLanguage  & \code{ask/} \\
+\code{Answerer}         & Model choice, context budget, prompt, answer & FoundationModels & \code{ask/} \\
+\code{SpotlightIndex}   & Write and query the Core Spotlight index    & Core Spotlight   & \code{model/} \\
+\code{Store}            & Indexed files and passage text              & CryptoKit, SQLite & \code{model/} \\
+\code{SQLiteDatabase}   & Thin wrapper around the SQLite C API        & SQLite3          & \code{util/} \\
+\code{Console}          & \code{log} and \code{CLIError}              & Foundation       & \code{util/} \\
+\bottomrule
+\end{tabularx}
+\caption{Components, frameworks and source folders. Each component lives in
+\code{<Component>.swift}.}
+\label{tab:components}
+\end{table}
+
+Most components are value types (\code{struct} or \code{enum}) without shared mutable
+state; data flows through parameters and return values. The exceptions are \code{Store}
+and \code{SQLiteDatabase}, which are classes because they own a database connection.
+The only state between two runs is in the Spotlight index and the store.
+
+% =====================================================================
+\section{The components in detail}
+
+\subsection{FMRag: the command line}
+
+\code{FMRag} is the program's entry point (\code{@main}) and an \code{AsyncParsableCommand}
+from \code{swift-argument-parser}. Every property marked \code{@Argument}, \code{@Option} or
+\code{@Flag} becomes part of the command line; their \code{help:} texts produce
+\code{--help} and shell completion.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Argument} & \textbf{Property} & \textbf{Meaning} \\
+\midrule
+\code{<directory>}            & \code{directory} & Folder; \code{\textasciitilde} is expanded and the path standardised \\
+\code{-q}, \code{--question}  & \code{question}  & Answer one question; without it: interactive mode \\
+\code{-m}, \code{--model}     & \code{model}     & \code{on-device} (default) or \code{private-cloud} \\
+\code{-k}, \code{--top-k}     & \code{topK}      & Most passages; default 6 or 15 \\
+\code{--rebuild}              & \code{rebuild}   & Empty the folder's index and build it again \\
+\code{--index-only}           & \code{indexOnly} & Index only, no model \\
+\code{-v}, \code{--verbose}   & \code{verbose}   & Diagnostics on stderr \\
+\bottomrule
+\end{tabularx}
+\caption{Options of \code{fm-rag}.}
+\end{table}
+
+\paragraph{Flow.} ArgumentParser first calls \code{validate()}, which checks that the
+folder exists and \code{--top-k} is positive (otherwise exit code~64). Then \code{run()}
+does the work:
+
+\begin{enumerate}
+  \item Create the \code{Answerer} and check with \code{checkAvailability()} that the model
+        can be used (except with \code{--index-only}).
+  \item Open the folder's \code{SpotlightIndex} and \code{Store} and run the
+        \code{Indexer}. Then print a summary.
+  \item Create a \code{Retriever} and either answer the one question from \code{-q} or read
+        questions interactively until an empty line or Ctrl-D.
+\end{enumerate}
+
+Each question goes through \code{ask(\_:retriever:answerer:)}: retrieve, answer, print the
+sources. An error in one question doesn't end interactive mode; with \code{-q} it leads to
+exit code~1.
+
+\paragraph{Output channels.} Answers and sources go to stdout, progress and errors go to
+stderr through \code{log(\_:)}. The answer can therefore be redirected cleanly to a file or
+another program.
+
+% ---------------------------------------------------------------------
+\subsection{FileWalker: finding files}
+
+\code{FileWalker} lists every file under the folder that fm-rag can read. It uses
+\code{FileManager.enumerator} with \code{.skipsHiddenFiles} and
+\code{.skipsPackageDescendants}, which skip hidden files and the contents of packages such
+as \code{.app}, \code{.pages} or \code{.rtfd}. Build and dependency folders are never
+entered either:
+
+\begin{lstlisting}
+private static let skippedDirectories: Set<String> = [
+    "node_modules", ".build", "build", "DerivedData", "Pods", ".git", ".svn",
+    "venv", ".venv", "__pycache__",
+]
+\end{lstlisting}
+
+Whether a file is included is decided by \code{Extractor.canExtract(\_:)} from its
+extension, without opening it. A root that is itself a symlink is resolved first; symlinks
+inside the folder are not followed. The result is a list of \code{(url, relative)} pairs
+sorted by relative path, which makes every run deterministic: the same folder gives the
+same order and the same IDs.
+
+% ---------------------------------------------------------------------
+\subsection{Extractor: reading text}
+
+\code{Extractor} is a namespace (an \code{enum} without cases) with two entry points:
+\code{canExtract(\_:)} for the quick preselection and \code{extract(\_:)}, which returns
+the text, or \code{nil} if there is none.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l Y l@{}}
+\toprule
+\textbf{Kind} & \textbf{Extensions} & \textbf{Reader} \\
+\midrule
+PDF            & \code{pdf} & \code{PDFDocument.string} (PDFKit) \\
+Rich text      & \code{rtf doc docx odt html htm webarchive} & \code{NSAttributedString} (AppKit) \\
+Plain text, Markdown, code & \code{txt md json yaml swift py \ldots} & \code{String(contentsOf:usedEncoding:)} \\
+Other text types & any extension whose \code{UTType} conforms to \code{.text} & like plain text \\
+\bottomrule
+\end{tabularx}
+\caption{Supported formats.}
+\end{table}
+
+Plain text is read with automatic encoding detection, falling back to ISO Latin-1, which
+accepts any byte sequence. Whitespace is trimmed from both ends. \code{nil} means the format
+is supported but the file has no usable text, for example a scanned PDF without a text
+layer. The \code{Indexer} counts such files as \enquote{unreadable}.
+
+% ---------------------------------------------------------------------
+\subsection{Chunker: building passages}
+
+Search works on passages, not whole files: a question about backup retention should find
+the paragraph that covers it, not a 40-page operations manual. \code{Chunker} builds these
+passages with two parameters, \code{targetSize = 1000} and \code{overlap = 150}
+(characters). All boundaries come from \code{NLTokenizer}, so a passage always starts and
+ends at a paragraph, sentence or word, in every language the tokenizer knows.
+
+\begin{enumerate}
+  \item \textbf{Units.} The text is split into units of at most \code{targetSize}. The
+        chunker only goes as fine as needed: paragraphs first
+        (\code{NLTokenizer(unit: .paragraph)}), sentences (\code{.sentence}) for a paragraph
+        that is too long, words (\code{.word}) for a sentence that is still too long. Only a
+        single \enquote{word} longer than \code{targetSize} (such as a Base64 block) is cut
+        hard. Each unit reaches to the start of the next, so punctuation and line breaks are
+        kept. The tokenizers are set to the text's dominant language
+        (\code{NLLanguageRecognizer}) and so know its abbreviations; without that, German
+        \enquote{z.\,B.} would be split into two sentences.
+  \item \textbf{Packing.} Units go into the current passage until the next one would take it
+        over \code{targetSize}. The passage is then the original text it covers, trimmed.
+  \item \textbf{Overlap.} The next passage starts at the first sentence that begins within
+        the last \code{overlap} characters of the previous one, or else at the first word
+        there. A sentence on a boundary is therefore complete in at least one passage.
+\end{enumerate}
+
+A passage of 1000 characters is about 250 to 350 tokens, so 6 to 10 passages fit into the
+on-device model's context window next to the instructions and the answer.
+
+% ---------------------------------------------------------------------
+\subsection{SpotlightIndex: the search index}
+
+Core Spotlight is the full-text search engine of macOS. \code{SpotlightIndex} hides its
+callback-based APIs behind four async methods: \code{add(\_:)}, \code{delete(ids:)},
+\code{deleteAll()} and \code{search(terms:limit:)}. It is the only file that imports
+Core Spotlight.
+
+\paragraph{One index per folder.} Each folder gets its own \code{CSSearchableIndex} named
+\code{fm-rag-<id>}. Every item also carries the \code{<id>} as its \code{domainIdentifier},
+and every query filters on it. A folder therefore never sees another folder's passages, and
+\code{--rebuild} empties only its own index.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Attribute} & \textbf{Value} & \textbf{Purpose} \\
+\midrule
+\code{uniqueIdentifier} & \code{<id>:<path>\#<n>}  & Key back into the store \\
+\code{domainIdentifier} & \code{<id>}              & Keeps folders apart \\
+\code{textContent}      & passage text             & What queries search \\
+\code{title}            & relative path            & File names are searchable too \\
+\code{displayName}      & \code{<path> \#<n>}      & Readable label \\
+\code{contentURL}       & source file URL          & Points at the original \\
+\bottomrule
+\end{tabularx}
+\caption{One \code{CSSearchableItem} per passage.}
+\end{table}
+
+Writes are sent in batches of 200 items to keep each request to the indexing daemon small.
+
+\paragraph{Queries.} \code{search(terms:limit:)} ORs the search terms and matches each one
+as a word prefix, ignoring case (\code{c}) and diacritics (\code{d}), on word boundaries
+(\code{w}):
+
+\begin{lstlisting}[language={}]
+domainIdentifier == "<id>" && (textContent == "backup*"cdw || title == "backup*"cdw || ...)
+\end{lstlisting}
+
+The query fetches identifiers only, not text, because Core Spotlight doesn't reliably return
+\code{textContent}. Spotlight returns matches unranked; ranking is the \code{Retriever}'s
+job. Because \code{foundItemsHandler} can be called several times and on background queues,
+a small class protected by an \code{NSLock} collects the IDs until
+\code{completionHandler} hands the result back to the \code{async} method.
+
+\paragraph{Info.plist in the binary.} Core Spotlight attributes items to the caller's
+bundle identifier, and a command-line program has none. \code{Package.swift} therefore
+embeds \code{Support/Info.plist} into the \code{\_\_TEXT,\_\_info\_plist} section at link
+time:
+
+\begin{lstlisting}
+.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+              "-Xlinker", "__info_plist", "-Xlinker", "Support/Info.plist"])
+\end{lstlisting}
+
+\code{Bundle.main} then reports the identifier \code{li.kausch.fm-rag}, and the binary works
+from any location without an app bundle.
+
+% ---------------------------------------------------------------------
+\subsection{Store: files and passages in SQLite}
+\label{sec:store}
+
+Core Spotlight is good at finding items but can neither say what it already holds nor
+reliably return their text. The \code{Store} fills both gaps. It is one SQLite database per
+folder at \code{\textasciitilde/Library/Application Support/fm-rag/<id>.sqlite} and holds:
+
+\begin{itemize}
+  \item the \textbf{files} (table \code{files}): every indexed file with its modification
+        date and size. The \code{Indexer} compares them with the disk to find new, changed
+        and deleted files.
+  \item the \textbf{passages} (table \code{chunks}): the text of every passage under the same
+        ID as in Spotlight, with its file, position and length. The \code{Retriever} uses
+        them to get from a search hit to its text.
+\end{itemize}
+
+\begin{lstlisting}[language={}]
+meta   (key TEXT PRIMARY KEY, value TEXT)          -- 'root' -> folder path
+files  (path TEXT PRIMARY KEY, modified REAL, size INTEGER)
+chunks (id TEXT PRIMARY KEY,                       -- 3fa1...:policies/vacation.md#0
+        path TEXT REFERENCES files(path) ON DELETE CASCADE,
+        ordinal INTEGER, text TEXT, length INTEGER)
+INDEX chunks_by_path ON chunks(path, ordinal)
+\end{lstlisting}
+
+The schema is one constant, \code{Store.schema}, run each time a store is opened
+(\code{CREATE TABLE IF NOT EXISTS}). It also sets three pragmas: \code{journal\_mode = WAL}
+(write-ahead log; \code{-wal} and \code{-shm} files sit next to the database),
+\code{synchronous = NORMAL} (fast commits that still survive a crash) and
+\code{foreign\_keys = ON} (needed for \code{ON DELETE CASCADE}).
+
+\paragraph{Read only what is needed.} The text stays in the database file. Opening reads no
+passages, a question via Spotlight reads at most the 200 candidates
+(\code{WHERE id IN (\ldots)}), and the average passage length for BM25 is a single query
+(\code{AVG(length)}). Memory use therefore doesn't grow with the folder.
+
+\paragraph{How the store uses SQLite.} \code{Store} speaks in files and passages, and all
+of fm-rag's SQL is in \code{Store.swift} (Table~\ref{tab:store-sql}). Every value is bound to
+a \code{?} placeholder, never pasted into the SQL, so paths and passage text may contain any
+character.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l Y l@{}}
+\toprule
+\textbf{Method} & \textbf{SQL} & \textbf{Called by} \\
+\midrule
+\code{init(for:in:)}         & \code{Store.schema}, then check \code{meta.root} & \code{FMRag} \\
+\code{fileEntry(for:)}       & \code{SELECT modified, size FROM files WHERE path = ?}, plus the file's chunk IDs & \code{Indexer} \\
+\code{filePaths()}           & \code{SELECT path FROM files ORDER BY path} & \code{Indexer} \\
+\code{replaceFile(\ldots)}   & one transaction: delete the file row, insert it again, insert each passage & \code{Indexer} \\
+\code{removeFile(\_:)}       & \code{DELETE FROM files WHERE path = ?}; passages follow by cascade & \code{Indexer} \\
+\code{removeAll()}           & \code{DELETE FROM chunks; DELETE FROM files} & \code{Indexer} (\code{--rebuild}) \\
+\code{chunks(ids:)}          & \code{SELECT \ldots\ WHERE id IN (?, \ldots)} in batches of 500, in the order of the IDs & \code{Retriever} \\
+\code{chunks(matchingAnyOf:)} & reads the passages row by row, keeps those that contain a term & \code{Retriever} \\
+\code{averageLength}         & \code{SELECT AVG(length) FROM chunks} & \code{Retriever} \\
+\code{fileCount}, \code{chunkCount} & \code{SELECT COUNT(*)} & \code{FMRag} \\
+\bottomrule
+\end{tabularx}
+\caption{Store methods and the SQL behind them.}
+\label{tab:store-sql}
+\end{table}
+
+\paragraph{Layering.} The SQLite plumbing (pointers, result codes, \code{sqlite3\_bind\_*},
+transactions) lives in its own class, \code{SQLiteDatabase}, which knows nothing about
+fm-rag. It offers \code{execute} (statements without parameters), \code{run} (one statement
+with bound values), \code{query} (calls a closure per row, so large results are never held in
+memory), \code{scalar} and \code{transaction}. Every statement is prepared once with
+\code{sqlite3\_prepare\_v3} and cached by its SQL text, so the insert that runs once per
+passage is parsed only once. \code{transaction} wraps a block in \code{BEGIN IMMEDIATE}
+\ldots\ \code{COMMIT}, or \code{ROLLBACK} when the block throws. SQLite is part of macOS,
+so it adds no dependency.
+
+\paragraph{Identity.} \code{Store.id(for:)} turns the SHA-256 of the folder's standardised
+absolute path into a 16-character hex ID (CryptoKit). It names the database, the Spotlight
+index and the Spotlight domain. If the folder moves, it gets a new ID and therefore a new
+index.
+
+\paragraph{Robustness.} Each file is replaced in its own transaction. An interrupted run
+keeps every file it finished, and no file is ever recorded halfway. \code{modified} is an
+8-byte float and reads back as the identical \code{Date}. If the database records a
+different folder (a hash collision), it is emptied.
+
+\paragraph{Why no longer JSON.} The first version kept the store as a JSON file that was read
+completely on every run and rewritten completely at the end. Measured with 20 passages of
+about 1000 characters per file:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}r Y Y@{}}
+\toprule
+\textbf{Files} & \textbf{JSON} & \textbf{SQLite} \\
+\midrule
+1\,000  & 24\,MB; load + save 0.15\,s per run & 30\,MB; open under 1\,ms \\
+10\,000 & 242\,MB; 1.8\,s per run, about 350\,MB in memory & 294\,MB; open 1\,ms, no passages in memory \\
+\bottomrule
+\end{tabularx}
+\caption{JSON and SQLite store compared.}
+\end{table}
+
+% ---------------------------------------------------------------------
+\subsection{Indexer: syncing the index with the folder}
+\label{sec:indexer}
+
+The \code{Indexer} is the core of the index path. One call to \code{run(store:rebuild:)}
+brings the Spotlight index and the store up to date with the folder
+(Figure~\ref{fig:indexer}):
+
+\begin{enumerate}
+  \item \textbf{Clear} (only with \code{--rebuild}): empty the Spotlight index and the store.
+  \item \textbf{Find:} \code{FileWalker(root:).files()} returns the current files.
+  \item \textbf{Remove:} for each file in the store that no longer exists, delete its passages
+        from Spotlight and the file from the store.
+  \item \textbf{Compare:} for each file, compare modification date and size with the store.
+        If both match, the file is left alone.
+  \item \textbf{Reindex:} otherwise read the text, delete the old passages from Spotlight,
+        chunk it again, send the passages to Spotlight and then replace the file in the store
+        in one transaction. There is no separate save step.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.55cm]
+  \node[io, minimum width=5.2cm] (s) {\code{FileWalker.files()}\\\footnotesize sorted list of files};
+  \node[idx, minimum width=5.2cm, below=of s] (rm) {Remove missing files\\\footnotesize Spotlight + \code{Store.removeFile}};
+  \node[decision, below=of rm] (d1) {Date and size\\unchanged?};
+  \node[decision, below=0.6cm of d1] (d2) {Has\\text?};
+  \node[idx, minimum width=5.2cm, below=0.6cm of d2] (re)
+       {Delete old passages, \code{Chunker.chunk}\\\footnotesize \code{SpotlightIndex.add}};
+  \node[sto, minimum width=5.2cm, below=of re] (sv) {\code{Store.replaceFile}\\\footnotesize one transaction per file};
+
+  \node[note, right=1.2cm of d1] (u) {\enquote{unchanged}: skip};
+  \node[note, right=1.2cm of d2] (k) {\enquote{unreadable}: skip};
+  \node[note, right=0.6cm of re, text width=3.6cm] (n) {\enquote{new} or \enquote{changed}};
+
+  \draw[arr] (s) -- (rm);
+  \draw[arr] (rm) -- node[right, note] {for each file} (d1);
+  \draw[arr] (d1) -- node[right, note] {no} (d2);
+  \draw[arr] (d2) -- node[right, note] {yes} (re);
+  \draw[arr] (re) -- (sv);
+  \draw[arr] (d1) -- node[above, note] {yes} (u);
+  \draw[arr] (d2) -- node[above, note] {no} (k);
+  \draw[draw=black!30, dashed] (re) -- (n);
+\end{tikzpicture}
+\caption{The \code{Indexer}'s decisions for each file.}
+\label{fig:indexer}
+\end{figure}
+
+\paragraph{Change detection.} Date and size are cheap to read and catch almost every change.
+A tool that rewrites a file and keeps both the same goes unnoticed; that is what
+\code{--rebuild} is for. A changed file is always reindexed completely, because all later
+passage boundaries may shift.
+
+\paragraph{Errors.} An unreadable file never stops the run. A failed Spotlight call does: the
+error is passed on, and the store keeps the old record of the file it was working on, so
+the next run sees that file as changed and tries again. Every file finished before stays
+recorded.
+
+\paragraph{Report.} The return value, \code{Report}, counts \code{added}, \code{updated},
+\code{removed}, \code{unchanged} and \code{skipped} files and the passages written. \code{FMRag} turns it into the line
+\enquote{Index ready in \ldots} on stderr.
+
+% ---------------------------------------------------------------------
+\subsection{Retriever: finding the best passages}
+
+The \code{Retriever} connects the question with the index. \code{retrieve(\_:topK:)} works
+in three stages:
+
+\paragraph{1.\ Search terms.} \code{terms(in:)} analyses the question with \code{NLTagger}
+(scheme \code{.lemma}). For each word it keeps the word form and the dictionary form
+(\enquote{backups} gives \code{backups} and \code{backup}), lowercased and without accents.
+Words under three characters and a short list of English and German stop words are dropped.
+The single terms, ORed together, find far more than the whole question, which would only
+match as a phrase.
+
+\paragraph{2.\ Candidates.} \code{SpotlightIndex.search} returns up to
+\code{spotlightLimit = 200} passages that contain at least one term. Only these are read
+from the database with \code{Store.chunks(ids:)}; IDs the store doesn't know (left over from
+an interrupted run) are dropped. If nothing is left, which is normal right after indexing
+because Spotlight works in the background, \code{Store.chunks(matchingAnyOf:)} reads the
+passages one at a time and keeps those whose text or path contains a search term
+(\enquote{local fallback}).
+
+\paragraph{3.\ Ranking with BM25.} The candidates are scored with Okapi BM25. For a passage
+$D$ and the search terms $Q$:
+\[
+  \operatorname{score}(D,Q) \;=\; \sum_{t \in Q}
+  \operatorname{IDF}(t)\cdot
+  \frac{f(t,D)\,(k_1+1)}{f(t,D) + k_1\left(1 - b + b\,\dfrac{|D|}{\overline{|D|}}\right)},
+  \qquad
+  \operatorname{IDF}(t) = \ln\!\left(1 + \frac{N - n(t) + 0.5}{n(t) + 0.5}\right)
+\]
+with $k_1 = 1.2$ and $b = 0.75$, where
+\begin{itemize}
+  \item $f(t,D)$ is the number of words in the passage text \emph{and file path} that start
+        with $t$ (prefix match as in Spotlight, so \enquote{index} also counts
+        \enquote{indexing});
+  \item $N$ is the number of candidates and $n(t)$ the number of candidates containing $t$;
+  \item $|D|$ is the passage length in characters and $\overline{|D|}$ the average length over
+        the whole store (\code{Store.averageLength}), so normalisation stays stable from one
+        question to the next.
+\end{itemize}
+The result is the best \code{topK} passages with a positive score, together with the source
+of the candidates and the search terms (shown with \code{-v}).
+
+% ---------------------------------------------------------------------
+\subsection{Answerer: calling the language model}
+\label{sec:answerer}
+
+All access to a language model is in the \code{Answerer}. The model is called \emph{once per
+question}, through the Foundation Models framework, without tools and without structured
+output: text in, streamed text out.
+
+\paragraph{Model choice.} \code{Answerer.Backend} selects the model:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l Y Y@{}}
+\toprule
+ & \code{.onDevice} (default) & \code{.privateCloud} \\
+\midrule
+Model                  & \code{SystemLanguageModel.default} & \code{PrivateCloudCompute}\allowbreak\code{LanguageModel()} \\
+What leaves the Mac    & nothing & instructions, selected passages, question \\
+Context window         & \code{contextSize} (a few thousand tokens) & reported by the service, else 8192 \\
+Default \code{--top-k} & 6 & 15 \\
+Availability           & \code{availability} & \code{availability} and \code{quotaUsage} \\
+Requirement            & Apple Intelligence turned on & also the entitlement \code{com.apple.developer.}\allowbreak\code{private-cloud-compute} \\
+\bottomrule
+\end{tabularx}
+\caption{The two model backends.}
+\end{table}
+
+The cloud model is only created when it is selected. Both go through the same initialiser,
+\code{LanguageModelSession(model:instructions:)}, so prompt, instructions and streaming are
+shared.
+
+\paragraph{Availability.} \code{checkAvailability()} turns the model's state into a readable
+error message before any work starts, and warns when the Private Cloud Compute quota is
+running low.
+
+\paragraph{Context budget.} \code{fit} adds passages in rank order and, after each one,
+measures the whole prompt with the on-device model's \code{tokenCount(for:)} (the cloud model
+has no local counter; the fallback is characters~/~3). It stops before the prompt exceeds
+\code{contextSize - 900} tokens; the 900 tokens are left for instructions and the answer.
+That is why \code{--top-k} is a maximum and the source list is sometimes shorter.
+
+\paragraph{Prompt.} The instructions are:
+
+\begin{quote}\small\itshape
+You answer questions using only the numbered context passages you are given. Cite the
+passages you used like [1] or [2]. If the passages do not contain the answer, say that the
+documents do not cover it. Answer in the language of the question. Be concise.
+\end{quote}
+
+The prompt itself numbers the passages with their path and appends the question. If the
+search found nothing, it says \code{(none found)}, and the model says that the documents
+don't cover the question instead of answering from general knowledge.
+
+\begin{lstlisting}[language={}]
+Context passages:
+[1] (ops/backups.md)
+Backups are kept for 30 days ...
+
+Question: How long are backups kept?
+\end{lstlisting}
+
+\paragraph{Streaming the answer.} Each question gets a new session:
+
+\begin{lstlisting}
+for try await snapshot in makeSession().streamResponse(to: prompt) {
+    let text = snapshot.content          // the whole text so far
+    print(text.dropFirst(printed.count), terminator: "")
+    printed = text
+}
+\end{lstlisting}
+
+Each snapshot holds the full text so far; only the new part is printed. \code{answer} returns
+the passages that were actually in the prompt, and \code{FMRag} prints exactly those as
+sources, so every \code{[n]} matches a source.
+
+\paragraph{Errors.} \code{cloudErrorMessage(for:)} turns Private Cloud Compute errors
+(network, quota, service unavailable) and the missing entitlement (\code{ModelManagerError}
+1046 in the chain of underlying errors) into messages that say what to do. Other errors are
+reported with their own description.
+
+% ---------------------------------------------------------------------
+\subsection{Console: shared helpers}
+
+\code{log(\_:)} writes one line to stderr. \code{CLIError} is an error meant for the person at
+the terminal: ArgumentParser prints it as \code{Error: \ldots} and exits with code~1. It is
+for problems that can be fixed at run time, such as an unavailable model or no readable
+documents.
+
+% =====================================================================
+\section{How the components work together}
+
+\subsection{One run from start to finish}
+
+\begin{enumerate}
+  \item \code{FMRag.validate()} checks the arguments.
+  \item \code{Answerer.checkAvailability()} makes sure the model can be used.
+  \item \code{Store(for:)} opens the folder's database; it reads no passages yet.
+        \code{SpotlightIndex} opens the folder's Spotlight index.
+  \item The \code{Indexer} syncs both with the folder (Section~\ref{sec:indexer}); each file
+        is committed right away.
+  \item Per question: \code{Retriever.retrieve} \textrightarrow\ \code{Answerer.answer}
+        \textrightarrow\ source list (Figure~\ref{fig:question}).
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \tikzset{stepbox/.style={box, minimum width=5.6cm, anchor=west}}
+  \node[io,  stepbox] (q) at (0.6,0)     {\textbf{Question}\\\footnotesize \code{-q "\ldots"} or interactive};
+  \node[ask, stepbox] (r) at (0.6,-1.65) {\textbf{Retriever.retrieve}\\\footnotesize terms \textrightarrow\ Spotlight \textrightarrow\ store \textrightarrow\ BM25};
+  \node[ask, stepbox] (f) at (0.6,-3.3)  {\textbf{Answerer.fit}\\\footnotesize as many passages as fit};
+  \node[ask, stepbox] (p) at (0.6,-4.95) {\textbf{Answerer.prompt}\\\footnotesize numbered passages + question};
+  \node[ask, stepbox, minimum height=1.5cm] (l) at (0.6,-6.75)
+       {\textbf{LanguageModelSession}\\\footnotesize \code{init(model:instructions:)}\\\footnotesize \code{.streamResponse(to: prompt)}};
+  \node[io,  stepbox] (o) at (0.6,-8.55) {\textbf{Answer + sources}\\\footnotesize stdout, then \code{[n] path}};
+
+  \foreach \n/\c/\k in {q/black!55/1, r/askdraw/2, f/askdraw/3, p/askdraw/4, l/askdraw/5, o/black!55/6}
+    \node[num=\c] at ($(\n.west)+(-0.35,0)$) {\k};
+  \foreach \a/\b in {q/r, r/f, f/p, p/l, l/o} \draw[arr] (\a) -- (\b);
+
+  \node[note, anchor=west, text width=8.2cm] at (7.0,0)     {One question at a time, with no memory of earlier ones.};
+  \node[note, anchor=west, text width=8.2cm] at (7.0,-1.65) {Up to 200 Spotlight hits, text read from the store, ranked by BM25; the best top-k (6 or 15).};
+  \node[note, anchor=west, text width=8.2cm] at (7.0,-3.3)  {Prompt stays under \code{contextSize - 900} tokens, measured with \code{tokenCount(for:)}.};
+  \node[note, anchor=west, text width=8.2cm] at (7.0,-4.95) {\code{[1] (path) \ldots\ Question: \ldots}; with no hits \code{(none found)}.};
+  \node[sto, anchor=west, minimum width=6.4cm, minimum height=0.8cm] (m1) at (7.6,-6.3)
+       {\footnotesize\textbf{on-device} \textperiodcentered\ \code{SystemLanguageModel.default}};
+  \node[sto, anchor=west, minimum width=6.4cm, minimum height=0.8cm] (m2) at (7.6,-7.2)
+       {\footnotesize\textbf{private-cloud} \textperiodcentered\ sent to Apple};
+  \draw[arr] (l.east) -- ++(0.3,0) |- (m1.west);
+  \draw[arr] (l.east) -- ++(0.3,0) |- (m2.west);
+  \node[note, anchor=west, text width=8.2cm] at (7.0,-8.55) {Only passages that were in the prompt are listed, so every \code{[n]} matches.};
+\end{tikzpicture}
+\caption{How a question is answered.}
+\label{fig:question}
+\end{figure}
+
+\subsection{The passage ID as the link}
+
+Spotlight and the store know nothing about each other. They are held together only by the
+passage ID \code{<id>:<relative path>\#<n>}, for example
+\code{3fa1c0de\ldots:docs/setup.md\#2}. The \code{Indexer} assigns it when indexing, and it
+is used in three places (Figure~\ref{fig:id}):
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+  \node[io, minimum width=6.2cm, font=\small\ttfamily] (id) at (0,0) {3fa1c0de...:docs/setup.md\#2};
+  \node[sto, minimum width=4.6cm] (a) at (-5.0,-2.1) {\textbf{Spotlight item}\\\footnotesize \code{uniqueIdentifier}};
+  \node[sto, minimum width=4.6cm] (b) at (0,-2.1)    {\textbf{Table \code{chunks}}\\\footnotesize primary key \code{id}};
+  \node[sto, minimum width=4.6cm] (c) at (5.0,-2.1)  {\textbf{\code{FileEntry}}\\\footnotesize the file's \code{chunkIDs}};
+  \draw[arr] (id) -- (a); \draw[arr] (id) -- (b); \draw[arr] (id) -- (c);
+\end{tikzpicture}
+\caption{One ID links the Spotlight index, the passage table and the file entry.}
+\label{fig:id}
+\end{figure}
+
+\begin{itemize}
+  \item The \textbf{Retriever} gets only IDs from Spotlight and reads the text with
+        \code{Store.chunks(ids:)}.
+  \item The \textbf{Indexer} uses \code{Store.fileEntry(for:)} to find the \code{chunkIDs} of
+        a file whose passages must be deleted or replaced in Spotlight.
+  \item Because the folder hash comes first, IDs are unique across folders.
+\end{itemize}
+
+\subsection{Privacy boundary}
+
+Indexing, the store and search never use the network. With the on-device model everything
+stays on the Mac. With \code{--model private-cloud}, exactly one prompt per question goes to
+Apple: the instructions, the selected passages and the question, never the whole folder.
+\code{FMRag} says so on stderr before the first question.
+
+% =====================================================================
+\section{Key design decisions}
+
+\paragraph{Spotlight to filter, BM25 to rank.} \code{CSSearchQuery} returns matches without a
+relevance order. Spotlight therefore only narrows down the candidates; fm-rag computes the
+ranking itself. The behaviour stays predictable and can be followed with \code{-v}.
+
+\paragraph{SQLite as the store.} A database file lets fm-rag read only the rows it needs,
+commit each file on its own and keep memory use independent of the folder's size
+(Section~\ref{sec:store}). SQLite ships with macOS, so this needs no extra dependency.
+
+\paragraph{Local fallback.} Spotlight indexes asynchronously. Instead of giving empty answers
+after the first run, the \code{Retriever} then searches the passages in the store. Memory use
+stays small, but the time grows with the folder: measured about 18--30\,s at 10\,000 files.
+
+\paragraph{One session per question.} The passages fill most of the context window, so a
+transcript carried over would overflow by the second question. The price: follow-up
+questions don't know earlier ones.
+
+\paragraph{No model-driven Spotlight search.} The macOS 27 SDK offers
+\code{SpotlightSearchTool}, a tool with which the model writes Spotlight queries itself. This
+variant was evaluated and rejected:
+\begin{itemize}
+  \item It returns whole files or snippets instead of passages that fit the small context
+        window.
+  \item The search is not limited to the folder's index and domain.
+  \item There is neither BM25 ranking nor a local fallback.
+  \item Passages arrive over several tool calls, and the mapping of \code{[n]} to sources is
+        lost.
+  \item Every tool call costs time, and answers become less reproducible.
+\end{itemize}
+The fixed pipeline decides exactly what the model sees. To improve recall, expanding the
+search terms is the better route (Section~\ref{sec:limits}).
+
+\paragraph{One index per folder.} Separate, named indexes and domains keep folders from
+interfering with each other and allow \code{--rebuild} for a single folder.
+
+\paragraph{Store outside the folder.} The store lives in
+\code{\textasciitilde/Library/Application Support}, not in the documents folder. fm-rag never
+changes the documents or their folder, works with read-only folders, and the store isn't
+synced or indexed by accident.
+
+% =====================================================================
+\section{Error handling}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}Y Y@{}}
+\toprule
+\textbf{Situation} & \textbf{Behaviour} \\
+\midrule
+Wrong arguments, missing folder, \code{--top-k} $<1$ & Message with usage line, exit code 64 \\
+No readable documents & \code{CLIError}, exit code 1 \\
+Model unavailable & \code{CLIError}, exit code 1 before indexing (except \code{--index-only}) \\
+File unreadable or without text & counted as \enquote{unreadable}, the run continues \\
+Spotlight indexing fails & error is passed on; finished files stay in the store, the rest follows on the next run \\
+Store database damaged or unreadable & error when opening, exit code 1; deleting \code{<id>.sqlite} and running again rebuilds it \\
+Spotlight query fails & treated like an empty result: local fallback \\
+Answer fails & message on stderr; with \code{-q} exit code 1, interactive mode continues \\
+\bottomrule
+\end{tabularx}
+\caption{Error cases and behaviour.}
+\end{table}
+
+% =====================================================================
+\section{Limits and extensions}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Word search only.} Synonyms and paraphrases are not found (\enquote{PTO}
+        doesn't find \enquote{annual leave}), and a German question doesn't find English text.
+        \emph{Extension:} before the search, a short model call with a \code{@Generable}
+        struct produces extra search terms (synonyms, other language). Index, ranking and
+        source mapping stay the same.
+  \item \textbf{No memory.} \emph{Extension:} rewrite a follow-up question into a standalone
+        one, using the last question and answer.
+  \item \textbf{Small context.} Questions that need the whole collection are only answered in
+        part.
+  \item \textbf{Slow fallback on large folders.} \emph{Extension:} a SQL prefilter or an
+        SQLite full-text index for \code{chunks(matchingAnyOf:)}.
+  \item \textbf{No text recognition (OCR).} Scanned PDFs are skipped.
+  \item \textbf{Own exclusions.} \emph{Extension:} an ignore file per folder, read by the
+        \code{FileWalker}.
+  \item \textbf{Semantic search.} \emph{Extension:} store vectors from
+        \code{NLContextualEmbedding} in the store and merge the candidates before BM25.
+\end{itemize}
+
+\appendix
+% =====================================================================
+\section{Files in the repository}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\toprule
+\textbf{File} & \textbf{Contents} \\
+\midrule
+\code{Package.swift} & Swift package, ArgumentParser dependency, linker flags for the Info.plist \\
+\code{Sources/fm-rag/} & \code{FMRag.swift} and the components of Table~\ref{tab:components}, in the folders \code{indexing/}, \code{ask/}, \code{model/} and \code{util/} \\
+\code{Tests/fm-ragTests/} & Tests (Swift Testing) for Chunker, Extractor, FileWalker, Store and SQLiteDatabase \\
+\code{Support/Info.plist} & Bundle identifier \code{li.kausch.fm-rag} for Core Spotlight \\
+\code{Support/fm-rag.entitlements} & Entitlement for Private Cloud Compute \\
+\code{README.md} & Installation, usage, troubleshooting \\
+\code{docs/ARCHITECTURE.md} & Architecture in Markdown \\
+\code{docs/fm-rag-architecture.tex} & This document (build with \code{latexmk -lualatex}) \\
+\code{docs/images/*.svg} & Architecture and question-flow diagrams \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

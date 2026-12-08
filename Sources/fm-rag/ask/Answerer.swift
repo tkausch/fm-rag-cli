@@ -74,16 +74,19 @@ struct Answerer {
         var defaultTopK: Int { self == .onDevice ? 6 : 15 }
     }
 
+    /// The model this answerer uses.
     let backend: Backend
     private let onDevice = SystemLanguageModel.default
     private let cloud: PrivateCloudComputeLanguageModel?
 
+    /// Creates an answerer that uses `backend`.
     init(backend: Backend = .onDevice) {
         self.backend = backend
         // Only create the cloud model when it is used.
         self.cloud = backend == .privateCloud ? PrivateCloudComputeLanguageModel() : nil
     }
 
+    /// The system instructions: answer only from the passages, cite them, admit gaps.
     static let instructions = """
         You answer questions using only the numbered context passages you are given. \
         Cite the passages you used like [1] or [2]. \

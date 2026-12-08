@@ -50,12 +50,14 @@ import UniformTypeIdentifiers
 /// ```swift
 /// let index = SpotlightIndex(domain: Store.id(for: root))
 /// let ids = try await index.search(terms: ["backup", "retention"], limit: 200)
-/// let passages = ids.compactMap { store.chunks[$0] }
+/// let passages = try store.chunks(ids: ids)
 /// ```
 struct SpotlightIndex {
+    /// The folder's ID (``Store/id(for:)``); names the index and tags every item.
     let domain: String
     private let index: CSSearchableIndex
 
+    /// Opens the named index `fm-rag-<domain>` for one folder.
     init(domain: String) {
         self.domain = domain
         self.index = CSSearchableIndex(name: "fm-rag-\(domain)")
