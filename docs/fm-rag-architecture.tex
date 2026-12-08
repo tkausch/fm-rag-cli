@@ -1,4 +1,4 @@
-% Apple Foundation Model based RAG Command Line Tool (fm-rag) – architecture and design
+% fm-rag – Private, cited answers from your documents on macOS – architecture and design
 % Build with:  latexmk -lualatex fm-rag-architecture.tex
 \documentclass[11pt,a4paper]{article}
 
@@ -71,7 +71,9 @@
                    font=\footnotesize, align=center, inner sep=1pt, line width=0.6pt},
 }
 
-\title{\textbf{Apple Foundation Model based RAG Command Line Tool}\\[4pt]\large fm-rag: architecture and design}
+\title{\textbf{fm-rag}\\[4pt]\large Private, cited answers from your documents on macOS\\[2pt]
+       \normalsize Architecture and design}
+\author{Thomas Kausch}
 \date{December 2026}
 
 \begin{document}
@@ -876,7 +878,8 @@ Answer fails & message on stderr; with \code{-q} exit code 1, interactive mode c
 \code{Tests/fm-ragTests/} & Tests (Swift Testing) for Chunker, Extractor, FileWalker, Store and SQLiteDatabase \\
 \code{Support/Info.plist} & Bundle identifier \code{li.kausch.fm-rag} for Core Spotlight \\
 \code{Support/fm-rag.entitlements} & Entitlement for Private Cloud Compute \\
-\code{README.md} & Installation, usage, troubleshooting \\
+\code{README.md} & Features, installation, usage \\
+\code{LICENSE} & GNU General Public License v3.0 \\
 \code{docs/ARCHITECTURE.md} & Architecture in Markdown \\
 \code{docs/fm-rag-architecture.tex} & This document (build with \code{latexmk -lualatex}) \\
 \code{docs/images/*.svg} & Architecture and question-flow diagrams \\

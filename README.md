@@ -1,6 +1,8 @@
-# Apple Foundation Model based RAG Command Line Tool
+<p align="center"><img src="docs/images/banner.svg" alt="fm-rag — Private, cited answers from your documents on macOS" width="100%"></p>
 
-`fm-rag` lets you ask questions about a folder of documents and get answers with sources, on your Mac.
+# fm-rag — Private, cited answers from your documents on macOS
+
+Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
 ```
 $ fm-rag ~/Documents/handbook -q "How many vacation days do I get?"
@@ -73,3 +75,7 @@ swift test      # if it fails with "TestingMacros not found": DEVELOPER_DIR=/App
 ```
 
 The architecture is described in [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf) (source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
+
+## Author and license
+
+Written by Thomas Kausch. Licensed under the [GNU General Public License v3.0](LICENSE).
