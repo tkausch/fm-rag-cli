@@ -4,7 +4,7 @@
 
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
-## Why fm-rag
+## Motivation
 
 Building a RAG (retrieval-augmented generation) setup usually means uploading your documents to a cloud service, creating embeddings there and paying for a subscription or API usage. fm-rag makes that step unnecessary: start `fm-rag`, give it the path to your project documentation, and ask.
 
@@ -26,16 +26,15 @@ Sources:
 
 ## Features
 
-- **No cloud upload, no subscription.** Point it at a folder and ask; everything it needs ships with macOS.
-- **Private by default.** Indexing, search and answers run on your Mac with Apple's on-device foundation model. Nothing is sent to a server.
-- **Answers with sources.** Every answer cites the passages it used as `[1]`, `[2]` and lists their files.
-- **Incremental indexing.** Only new, changed and deleted files are processed; reruns usually take under a second.
-- **Many file types.** Plain text, Markdown, code, data files, PDF, Word, OpenDocument, RTF and HTML.
-- **Core Spotlight search.** A private Spotlight index per folder, ranked with BM25.
-- **Small local store.** Passage text and file state live in one SQLite database per folder.
-- **One question or interactive.** Use `-q` for scripts, or ask one question after another.
-- **Optional cloud model.** `--model private-cloud` uses Apple's larger model on Private Cloud Compute (needs a special entitlement from Apple).
-- **No dependencies** beyond Apple frameworks and swift-argument-parser.
+- **Cited answers.** Every answer marks its sources as `[1]`, `[2]` and lists file and part.
+- **Zero setup.** One command and a folder path; the index is built on the first run.
+- **Fast reruns.** Only new, changed and deleted files are reindexed, usually in under a second.
+- **Your formats.** Markdown, plain text, code, PDF, Word, RTF, OpenDocument and HTML.
+- **Clean passages.** Text is split at paragraph and sentence boundaries, in any language.
+- **Spotlight + BM25.** Spotlight finds the candidates, BM25 ranks them.
+- **Scales with your folder.** Passages live in SQLite and are read on demand, so memory stays small.
+- **Scriptable.** `-q` prints just the answer to stdout; without it, ask interactively.
+- **Optional larger model.** `--model private-cloud` uses Apple's Private Cloud Compute (requires an entitlement from Apple).
 
 ## Requirements
 
