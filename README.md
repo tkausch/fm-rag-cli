@@ -4,6 +4,16 @@
 
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
+## Why fm-rag
+
+Building a RAG (retrieval-augmented generation) setup usually means uploading your documents to a cloud service, creating embeddings there and paying for a subscription or API usage. fm-rag makes that step unnecessary: start `fm-rag`, give it the path to your project documentation, and ask.
+
+- **Your documents stay on your Mac.** Nothing is uploaded; the index is built locally.
+- **No subscription, no API key.** Answers come from Apple's on-device foundation model, which is part of macOS.
+- **No extra search infrastructure.** Spotlight, built into macOS, does the information retrieval.
+
+For example:
+
 ```
 $ fm-rag ~/Documents/handbook -q "How many vacation days do I get?"
 Indexing /Users/me/Documents/handbook …
@@ -16,6 +26,7 @@ Sources:
 
 ## Features
 
+- **No cloud upload, no subscription.** Point it at a folder and ask; everything it needs ships with macOS.
 - **Private by default.** Indexing, search and answers run on your Mac with Apple's on-device foundation model. Nothing is sent to a server.
 - **Answers with sources.** Every answer cites the passages it used as `[1]`, `[2]` and lists their files.
 - **Incremental indexing.** Only new, changed and deleted files are processed; reruns usually take under a second.
