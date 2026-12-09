@@ -92,7 +92,8 @@ struct BibleTests {
 
     @Test("The tower of Babel question finds a passage about the tower and Babel first")
     func towerOfBabel() async throws {
-        let hits = try await retrieve("Was geschah mit dem Turm zu Babel?")
+        // No verb in the question: whether the tagger drops "geschah" depends on the OS version.
+        let hits = try await retrieve("Der Turm zu Babel")
         let first = try #require(hits.first).chunk.text
         #expect(first.contains("Turm"))
         #expect(first.contains("Babel"))
