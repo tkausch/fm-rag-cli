@@ -1,7 +1,5 @@
 <p align="center"><img src="img/banner.svg" alt="fm-rag — Private, cited answers from your documents on macOS" width="100%"></p>
 
-# fm-rag
-
 [![CI](https://github.com/tkausch/fm-rag-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tkausch/fm-rag-cli/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/tag/tkausch/fm-rag-cli?label=release)](https://github.com/tkausch/fm-rag-cli/tags)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
