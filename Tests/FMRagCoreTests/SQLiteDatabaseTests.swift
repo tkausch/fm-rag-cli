@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import fm_rag
+@testable import FMRagCore
 
 @Suite("SQLiteDatabase")
 struct SQLiteDatabaseTests {

@@ -8,7 +8,7 @@ Building a RAG (retrieval-augmented generation) setup usually means uploading yo
 
 - **Your documents stay on your Mac.** Nothing is uploaded; the index is built locally.
 - **No subscription, no API key.** Answers come from Apple's on-device foundation model, which is part of macOS.
-- **No extra search infrastructure.** Spotlight, built into macOS, does the information retrieval.
+- **No extra search infrastructure.** SQLite's full-text search, built into macOS, does the information retrieval.
 
 For example:
 
@@ -20,17 +20,18 @@ Employees get 25 days of paid vacation per year. Unused days can be carried over
 
 Sources:
   [1] policies/vacation.md, part 1
+      Every employee is entitled to 25 days of paid vacation per calendar year. Unused days can be carried over until March 31 of the following year.
 ```
 
 ## Features
 
-- **Cited answers.** Every answer marks its sources as `[1]`, `[2]` and lists file and part.
+- **Cited answers.** Every answer marks its sources as `[1]`, `[2]` and lists only the cited ones, with file, part and the passage text.
 - **Zero setup.** One command and a folder path; the index is built on the first run.
 - **Fast reruns.** Only new, changed and deleted files are reindexed, usually in under a second.
-- **Your formats.** Markdown, plain text, code, PDF, Word, RTF, OpenDocument and HTML.
+- **Your formats.** Markdown, plain text, PDF, Word, RTF, OpenDocument and HTML. Source code files are skipped.
 - **Clean passages.** Text is split at paragraph and sentence boundaries, in any language.
-- **Spotlight + BM25.** Spotlight finds the candidates, BM25 ranks them.
-- **Large document collections.** Tested with 10,000 documents or code files: the store opens in about 1 ms, finding the passages for a question takes about 0.03 s, and memory stays small because passages live in SQLite and are read on demand.
+- **Keyword search.** A per-folder SQLite full-text index finds the passages and ranks them by BM25. A passage doesn't need every word of the question, and new files are searchable as soon as indexing finishes.
+- **Large document collections.** Tested with 10,000 files: the store opens in about 1 ms, finding the passages for a question takes about 0.03 s, and memory stays small because passages live in SQLite and are read on demand.
 - **Scriptable.** `-q` prints just the answer to stdout; without it, ask interactively.
 - **Optional larger model.** `--model private-cloud` uses Apple's Private Cloud Compute (requires an entitlement from Apple).
 
@@ -49,13 +50,20 @@ swift build -c release
 cp .build/release/fm-rag /usr/local/bin/
 ```
 
+There is also a small macOS app over the same index: choose a folder, ask, and click a source to open it. Build and start it with Xcode's toolchain (SwiftUI's macros aren't in the Command Line Tools):
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift run FMRagApp
+```
+
 ## Usage
 
 ```sh
 fm-rag ~/Documents/handbook                       # ask interactively (empty line quits)
 fm-rag ~/Documents/handbook -q "Who approves travel expenses?"
 fm-rag ~/Documents/handbook --index-only          # only update the index
-fm-rag ~/Documents/handbook -v -q "…"             # show search terms and scores
+fm-rag ~/Documents/handbook -v -q "…"             # show search keywords and citation count
+fm-rag --remove-all                               # remove the index of every folder
 ```
 
 | Option | Description |
@@ -65,7 +73,8 @@ fm-rag ~/Documents/handbook -v -q "…"             # show search terms and scor
 | `-k`, `--top-k <n>` | Most passages per question (default 6 on-device, 15 private-cloud) |
 | `--rebuild` | Rebuild the folder's index from scratch |
 | `--index-only` | Update the index, then exit |
-| `-v`, `--verbose` | Show indexed files, search terms and scores |
+| `--remove-all` | Remove the index of every indexed folder, then exit; takes no folder |
+| `-v`, `--verbose` | Show indexed files, search keywords and how many passages the answer cited |
 
 Answers go to stdout, progress and errors to stderr. Exit codes: `0` success, `1` runtime error, `64` usage error.
 
@@ -73,14 +82,16 @@ Answers go to stdout, progress and errors to stderr. Exit codes: `0` success, `1
 
 ## Data
 
-Your documents are never modified. Per folder, fm-rag keeps a Core Spotlight index and a store at `~/Library/Application Support/fm-rag/<hash>.sqlite`. To start over, run with `--rebuild`.
+Your documents are never modified. Per folder, fm-rag keeps one SQLite database, with the passages and their full-text index, at `~/Library/Application Support/fm-rag/<hash>.sqlite`. To start over, run with `--rebuild`. To remove every index, run `fm-rag --remove-all` or use **Remove All Indexes** in the app. Versions before December 2026 also wrote passages to Core Spotlight; the current version doesn't remove those entries.
 
 ## Development
 
 ```sh
-swift build
-swift test      # if it fails with "TestingMacros not found": DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+swift build     # if it fails with "SwiftUIMacros" or "TestingMacros not found", prefix DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift test
 ```
+
+The package has three targets: `FMRagCore` (the library: indexing, store, retrieval, answering), `FMRagCLI` (the `fm-rag` command) and `FMRagApp` (the SwiftUI app). `swift build --product fm-rag` builds only the command and works with the Command Line Tools alone.
 
 The architecture is described in [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf) (source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
 

@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import Foundation
 import Testing
-@testable import fm_rag
+@testable import FMRagCore
 
 @Suite("Extractor")
 final class ExtractorTests {
@@ -72,7 +72,7 @@ final class ExtractorTests {
     // MARK: - canExtract
 
     @Test("Listed extensions are supported", arguments: [
-        "pdf", "txt", "md", "markdown", "csv", "json", "yaml", "swift", "py", "sql",
+        "pdf", "txt", "md", "markdown", "csv", "json", "yaml", "xml", "log",
         "rtf", "doc", "docx", "odt", "html", "htm", "webarchive",
     ])
     func supportedExtensions(_ ext: String) {
@@ -84,7 +84,7 @@ final class ExtractorTests {
         #expect(Extractor.canExtract(URL(filePath: "/docs/\(name)")))
     }
 
-    @Test("Unlisted extensions are supported when their UTType is text", arguments: ["pl", "patch", "vcf", "lua"])
+    @Test("Unlisted extensions are supported when their UTType is text", arguments: ["patch", "vcf"])
     func utTypeText(_ ext: String) {
         #expect(Extractor.canExtract(URL(filePath: "/docs/file.\(ext)")))
     }
@@ -95,6 +95,14 @@ final class ExtractorTests {
     ])
     func unsupported(_ name: String) {
         #expect(!Extractor.canExtract(URL(filePath: "/docs/\(name)")))
+    }
+
+    @Test("Source code and style sheets are not supported", arguments: [
+        "swift", "py", "js", "ts", "tsx", "java", "kt", "c", "h", "cpp", "go", "rs", "rb", "php", "sh",
+        "zsh", "sql", "css", "scss", "vue", "pl", "lua", "SWIFT",
+    ])
+    func sourceCodeUnsupported(_ ext: String) {
+        #expect(!Extractor.canExtract(URL(filePath: "/docs/file.\(ext)")))
     }
 
     @Test("canExtract doesn't open the file: a missing file can be supported")
@@ -136,12 +144,6 @@ final class ExtractorTests {
     @Test("A missing file gives nil", arguments: ["missing.txt", "missing.pdf", "missing.docx"])
     func missingFile(_ name: String) {
         #expect(Extractor.extract(file(name)) == nil)
-    }
-
-    @Test("Source code is read as plain text")
-    func sourceCode() throws {
-        let code = "struct Chunker {\n    var targetSize = 1000\n}"
-        #expect(Extractor.extract(try write(code, to: "Chunker.swift")) == code)
     }
 
     // MARK: - Rich text

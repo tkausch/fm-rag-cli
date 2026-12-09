@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import fm_rag
+@testable import FMRagCore
 
 @Suite("Store")
 final class StoreTests {
@@ -99,7 +99,6 @@ final class StoreTests {
         #expect(try store.fileCount == 0)
         #expect(try store.chunkCount == 0)
         #expect(try store.filePaths().isEmpty)
-        #expect(try store.averageLength == 0)
     }
 
     @Test("Opening creates the directory and the database file")
@@ -251,13 +250,6 @@ final class StoreTests {
         #expect(found.first?.chunk.text == "Passage 1199")
     }
 
-    @Test("Average length is the mean passage length in characters")
-    func averageLength() throws {
-        let store = try Store.inMemory(for: root)
-        try store.replaceFile("a.md", modified: .now, size: 1, chunks: passages("a.md", "1234", "üöä12345678"))
-        #expect(try store.averageLength == 7.5)   // (4 + 11) / 2: umlauts count as one character each
-    }
-
     @Test("Text with emoji, umlauts and NUL characters is stored unchanged")
     func textRoundTrip() throws {
         let store = try Store.inMemory(for: root)
@@ -266,15 +258,149 @@ final class StoreTests {
         #expect(try store.chunks(ids: ["\(id):a.md#0"]).first?.chunk.text == text)
     }
 
-    @Test("The fallback search matches text or path, ignoring case and diacritics")
-    func matchingTerms() throws {
+    // MARK: - All stores
+
+    @Test("Indexed folders are listed by ID with their recorded roots; other files are ignored")
+    func listsIndexedFolders() throws {
+        let other = URL(filePath: "/Users/me/Notes")
+        do {
+            _ = try Store(for: root, in: directory)
+            _ = try Store(for: other, in: directory)
+        }
+        try Data().write(to: directory.appending(path: "notes.sqlite"))
+        try Data().write(to: directory.appending(path: "README.txt"))
+
+        let folders = try Store.indexedFolders(in: directory)
+        let expected = [Store.IndexedFolder(id: id, root: root.path),
+                        Store.IndexedFolder(id: Store.id(for: other), root: other.path)]
+        #expect(folders == expected.sorted { $0.id < $1.id })
+    }
+
+    @Test("A missing directory has no indexed folders")
+    func missingDirectoryIsEmpty() throws {
+        #expect(try Store.indexedFolders(in: directory.appending(path: "missing")).isEmpty)
+    }
+
+    @Test("Deleting a database removes it with its -wal and -shm files and leaves others")
+    func deletesDatabase() throws {
+        let other = URL(filePath: "/Users/me/Notes")
+        do {
+            let store = try Store(for: root, in: directory)
+            try fill(store)
+            _ = try Store(for: other, in: directory)
+        }
+        for suffix in ["-wal", "-shm"] {
+            try Data().write(to: directory.appending(path: "\(id).sqlite\(suffix)"))
+        }
+
+        try Store.deleteDatabase(id: id, in: directory)
+        let left = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(!left.contains { $0.hasPrefix(id) })
+        #expect(try Store.indexedFolders(in: directory).map(\.id) == [Store.id(for: other)])
+        try Store.deleteDatabase(id: id, in: directory)  // already gone: no error
+    }
+
+    // MARK: - Search
+
+    /// IDs of the passages a search returns, best first.
+    func searchIDs(_ store: Store, _ terms: [String], limit: Int = 10) throws -> [String] {
+        try store.search(terms, limit: limit).map(\.id)
+    }
+
+    @Test("A search finds passages by word, ignoring case and diacritics")
+    func searchFolds() throws {
         let store = try Store.inMemory(for: root)
         try fill(store)
-        #expect(try store.chunks(matchingAnyOf: ["backup"]).map(\.chunk.path) == ["ops.pdf"])
-        #expect(try store.chunks(matchingAnyOf: ["marz"]).map(\.chunk.ordinal) == [1])          // "März"
-        #expect(try store.chunks(matchingAnyOf: ["handbook"]).count == 2)                      // path
-        #expect(try store.chunks(matchingAnyOf: ["vacation", "backups"]).count == 3)
-        #expect(try store.chunks(matchingAnyOf: ["kubernetes"]).isEmpty)
-        #expect(try store.chunks(matchingAnyOf: []).isEmpty)
+        #expect(try searchIDs(store, ["marz"]) == ["\(id):handbook/vacation.md#1"])
+        #expect(try searchIDs(store, ["BACKUPS"]) == ["\(id):ops.pdf#0"])
+        let hit = try #require(try store.search(["vacation"], limit: 1).first)
+        #expect(hit.chunk == Store.Chunk(path: "handbook/vacation.md", ordinal: 0, text: "# Vacation\n\n25 days."))
+    }
+
+    @Test("A term also matches words that start with it")
+    func searchPrefix() throws {
+        let store = try Store.inMemory(for: root)
+        try fill(store)
+        #expect(try searchIDs(store, ["backup"]) == ["\(id):ops.pdf#0"])
+    }
+
+    @Test("Terms are joined with OR: a term no passage contains hides nothing")
+    func searchOr() throws {
+        let store = try Store.inMemory(for: root)
+        try fill(store)
+        #expect(try searchIDs(store, ["backups", "zebra"]) == ["\(id):ops.pdf#0"])
+        #expect(Set(try searchIDs(store, ["backups", "carry"])).count == 2)
+    }
+
+    @Test("A passage with more of the terms ranks first")
+    func searchRanking() throws {
+        let store = try Store.inMemory(for: root)
+        try store.replaceFile("a.md", modified: .now, size: 1, chunks: passages(
+            "a.md", "The tower stood in the plain.", "The tower of Babel reached to heaven.", "Babylon was a city."
+        ))
+        #expect(try searchIDs(store, ["tower", "babel"]).first == "\(id):a.md#1")
+    }
+
+    @Test("At most limit passages are returned; no terms or no limit gives none")
+    func searchLimit() throws {
+        let store = try Store.inMemory(for: root)
+        try fill(store)
+        #expect(try searchIDs(store, ["days"], limit: 1).count == 1)
+        #expect(try searchIDs(store, ["days"]).count == 2)
+        #expect(try searchIDs(store, []).isEmpty)
+        #expect(try searchIDs(store, ["  "]).isEmpty)
+        #expect(try searchIDs(store, ["days"], limit: 0).isEmpty)
+    }
+
+    @Test("Replacing, removing and emptying keep the search in step with the passages")
+    func searchStaysInStep() throws {
+        let store = try Store.inMemory(for: root)
+        try fill(store)
+        try store.replaceFile("handbook/vacation.md", modified: .now, size: 1,
+                              chunks: passages("handbook/vacation.md", "Now 26 days."))
+        #expect(try searchIDs(store, ["carry"]).isEmpty)
+        #expect(try searchIDs(store, ["now"]) == ["\(id):handbook/vacation.md#0"])
+        try store.removeFile("ops.pdf")
+        #expect(try searchIDs(store, ["backups"]).isEmpty)
+        try store.removeAll()
+        #expect(try searchIDs(store, ["now"]).isEmpty)
+    }
+
+    @Test("Characters that are FTS5 syntax are searched as text", arguments: [
+        "a\"b", "-days", "AND", "NEAR(", "col:days", "*", "^days",
+    ])
+    func searchSyntax(term: String) throws {
+        let store = try Store.inMemory(for: root)
+        try fill(store)
+        _ = try store.search([term], limit: 5)  // must not throw
+    }
+
+    @Test("The match expression quotes each term as a prefix and joins them with OR")
+    func matchExpression() {
+        #expect(Store.matchExpression(for: ["turm", "babel"]) == "\"turm\"* OR \"babel\"*")
+        #expect(Store.matchExpression(for: ["a\"b"]) == "\"a\"\"b\"*")
+        #expect(Store.matchExpression(for: [" ", ""]) == nil)
+        #expect(Store.matchExpression(for: []) == nil)
+    }
+
+    @Test("A database from before the full-text index gets it filled on open")
+    func fillsOldDatabase() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do {
+            let old = try SQLiteDatabase(path: Store.location(for: root, in: directory).path)
+            try old.execute("""
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE files (path TEXT PRIMARY KEY, modified REAL NOT NULL, size INTEGER NOT NULL);
+                CREATE TABLE chunks (id TEXT PRIMARY KEY, path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+                                     ordinal INTEGER NOT NULL, text TEXT NOT NULL, length INTEGER NOT NULL);
+                """)
+            try old.run("INSERT INTO meta VALUES ('root', ?)", .text(root.standardizedFileURL.path))
+            try old.run("INSERT INTO files VALUES ('ops.pdf', 0, 1)")
+            try old.run("INSERT INTO chunks VALUES (?, 'ops.pdf', 0, 'Backups are kept for 30 days.', 29)",
+                        .text("\(id):ops.pdf#0"))
+        }
+        #expect(try searchIDs(Store(for: root, in: directory), ["backups"]) == ["\(id):ops.pdf#0"])
+        // Opening again doesn't fill it a second time.
+        #expect(try searchIDs(Store(for: root, in: directory), ["backups"]) == ["\(id):ops.pdf#0"])
     }
 }

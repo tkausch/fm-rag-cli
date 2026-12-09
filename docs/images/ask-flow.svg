@@ -32,9 +32,9 @@
   <!-- 2 -->
   <g class="ask"><rect x="60" y="124" width="270" height="52" rx="8"/>
     <text x="195" y="142" class="t">Retriever.retrieve</text>
-    <text x="195" y="160" class="s">Search terms → Spotlight → BM25</text></g>
+    <text x="195" y="160" class="s">Keywords → FTS5 search → BM25</text></g>
   <circle cx="40" cy="150" r="11" fill="#534AB7"/><text x="40" y="150" class="num">2</text>
-  <text x="360" y="142" class="n">Up to 200 Spotlight matches, ranked with BM25.</text>
+  <text x="360" y="142" class="n">One FTS5 query in the store, ranked with BM25.</text>
   <text x="360" y="160" class="n">Keeps the top-k: 6 on-device, 15 private-cloud.</text>
 
   <!-- 3 -->

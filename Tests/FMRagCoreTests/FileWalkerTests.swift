@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import fm_rag
+@testable import FMRagCore
 
 @Suite("FileWalker")
 final class FileWalkerTests {
@@ -46,9 +46,9 @@ final class FileWalkerTests {
         #expect(relativePaths(under: root.appending(path: "missing")).isEmpty)
     }
 
-    @Test("Supported files are listed, unsupported ones are skipped")
+    @Test("Supported files are listed; unsupported ones and source code are skipped")
     func filtersByExtension() throws {
-        try create("notes.md", "report.pdf", "letter.docx", "photo.png", "archive.zip", "Makefile")
+        try create("notes.md", "report.pdf", "letter.docx", "photo.png", "archive.zip", "Makefile", "main.swift", "app.ts")
         #expect(relativePaths() == ["letter.docx", "notes.md", "report.pdf"])
     }
 

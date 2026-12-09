@@ -27,8 +27,13 @@ import UniformTypeIdentifiers
 /// |---|---|---|
 /// | PDF | `pdf` | `PDFDocument.string` from PDFKit (text layer only, no OCR) |
 /// | Rich text | `rtf doc docx odt html htm webarchive` | `NSAttributedString(url:options:documentAttributes:)` |
-/// | Plain text, Markdown, data, code | see `textExtensions` | `String(contentsOf:usedEncoding:)` |
-/// | Other text types | any extension whose `UTType` conforms to `.text` | as plain text |
+/// | Plain text, Markdown, data | see `textExtensions` | `String(contentsOf:usedEncoding:)` |
+/// | Other text types | any extension whose `UTType` conforms to `.text`, except source code | as plain text |
+///
+/// Source code is not indexed: fm-rag answers questions about documents, and code passages
+/// crowd out the prose that explains the code. An extension is code when it is in
+/// `codeExtensions` or its `UTType` conforms to `.sourceCode` (which includes scripts).
+/// The explicit list catches languages the system has no code type for, such as TypeScript.
 ///
 /// Rich text keeps only the characters: formatting and images are dropped. HTML is read as
 /// rendered text, without tags. A rich-text file whose content doesn't match its extension
@@ -72,9 +77,15 @@ enum Extractor {
     /// that doesn't conform to `.text`.
     private static let textExtensions: Set<String> = [
         "txt", "md", "markdown", "rst", "org", "adoc", "tex", "csv", "tsv", "json", "yaml", "yml",
-        "toml", "xml", "ini", "cfg", "conf", "log", "swift", "py", "js", "ts", "tsx", "jsx", "java",
-        "kt", "c", "h", "m", "mm", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "sh", "zsh", "sql",
-        "css", "scss", "vue", "svelte",
+        "toml", "xml", "ini", "cfg", "conf", "log",
+    ]
+    /// Source code and style sheets, never indexed even when their `UTType` is text.
+    private static let codeExtensions: Set<String> = [
+        "swift", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "java", "kt", "kts", "scala", "groovy",
+        "gradle", "c", "h", "m", "mm", "cpp", "cc", "cxx", "hpp", "hh", "cs", "fs", "go", "rs", "rb",
+        "php", "pl", "pm", "lua", "r", "dart", "ex", "exs", "erl", "hs", "clj", "lisp", "el", "zig",
+        "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "sql", "css", "scss", "sass", "less", "vue",
+        "svelte", "ipynb",
     ]
     /// Formats `NSAttributedString` can read: rich text, Word, OpenDocument and web pages.
     private static let richExtensions: Set<String> = [
@@ -88,11 +99,14 @@ enum Extractor {
     ///
     /// - Parameter url: A file URL. Only its path extension is used, case-insensitively.
     /// - Returns: `true` for PDF, the rich-text and plain-text extensions listed above, and any
-    ///   other extension whose `UTType` conforms to `.text` or `.pdf`.
+    ///   other extension whose `UTType` conforms to `.text` or `.pdf`. `false` for source code
+    ///   (`codeExtensions`, or a `UTType` that conforms to `.sourceCode`).
     static func canExtract(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         if ext == "pdf" || textExtensions.contains(ext) || richExtensions.contains(ext) { return true }
+        if codeExtensions.contains(ext) { return false }
         if let type = UTType(filenameExtension: ext) {
+            if type.conforms(to: .sourceCode) { return false }
             return type.conforms(to: .text) || type.conforms(to: .pdf)
         }
         return false

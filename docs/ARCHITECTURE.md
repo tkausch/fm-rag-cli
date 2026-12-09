@@ -6,7 +6,7 @@ This document explains how fm-rag is built and why. It is meant for anyone chang
 
 fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple system frameworks:
 
-![fm-rag architecture: the index path writes a per-folder Spotlight index and a store; the ask path searches them and asks the language model](images/architecture.svg)
+![fm-rag architecture: the index path writes a per-folder store; the ask path searches it and asks the language model](images/architecture.svg)
 
 | Stage | Framework | Type |
 |---|---|---|
@@ -14,33 +14,46 @@ fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple s
 | Text extraction | PDFKit, AppKit (`NSAttributedString`), Foundation | `Extractor` |
 | Passage splitting | NaturalLanguage (`NLTokenizer`: paragraphs, sentences, words) | `Chunker` |
 | Index sync (changed files only) | Foundation | `Indexer` |
-| Index | Core Spotlight (`CSSearchableIndex`, `CSSearchQuery`) | `SpotlightIndex` |
-| Indexed files and passage text | SQLite (`libsqlite3`), CryptoKit (path hash) | `Store`, `SQLiteDatabase` |
-| Query understanding, ranking | NaturalLanguage (lemmas, word tokenizer) | `Retriever` |
+| Indexed files, passage text, full-text search and ranking | SQLite (`libsqlite3`, FTS5 with BM25), CryptoKit (path hash) | `Store`, `SQLiteDatabase` |
+| Query understanding | NaturalLanguage (`NLTagger` lexical classes) | `Retriever` |
 | Generation | FoundationModels (`LanguageModelSession` with `SystemLanguageModel` or `PrivateCloudComputeLanguageModel`) | `Answerer` |
+
+### Targets
+
+The package has three targets. All of the pipeline above lives in the library; the two executables are thin front ends over it.
+
+| Target | Kind | Contents | Depends on |
+|---|---|---|---|
+| `FMRagCore` | library | `Sources/FMRagCore/`: everything in the table above, plus `FMRagError` | system frameworks only |
+| `FMRagCLI` | executable, product `fm-rag` | `Sources/FMRagCLI/FMRag.swift`: options, validation, printing to stdout/stderr | `FMRagCore`, swift-argument-parser |
+| `FMRagApp` | executable, product `FMRagApp` | `Sources/FMRagApp/`: a SwiftUI window (`ContentView`) over `AppModel`, which runs the same steps as the CLI | `FMRagCore`, SwiftUI |
+
+`FMRagCore` never prints answers and knows nothing about the command line: `Answerer.answer` returns the passages it used and an `AsyncThrowingStream` of the text, and each front end shows it its own way. The core's public API is what the front ends need: `Store`, `Indexer`, `Retriever`, `Answerer` and `FMRagError`. `FileWalker`, `Extractor`, `Chunker` and `SQLiteDatabase` stay internal, and the tests reach them with `@testable import FMRagCore`.
+
+Both executables use the same store directory, `~/Library/Application Support/fm-rag`, so a folder indexed by one is up to date for the other.
 
 Data flow of one run:
 
 ```
-FMRag.swift (@main AsyncParsableCommand)
+FMRagCLI/FMRag.swift (@main AsyncParsableCommand; FMRagApp's AppModel runs the same steps)
   │
   ├─ parse + validate()                    ArgumentParser; directory exists, --top-k > 0
   ├─ Answerer.checkAvailability            fail early if the model can't run
   │
-  ├─ Indexer.run ─────────────────────────────────────────────────┐
-  │    FileWalker.files ─► for each file:                                   │
-  │      unchanged (date + size)? ─► skip                                   │
-  │      Extractor.extract ─► Chunker.chunk ─► SpotlightIndex.add          │
-  │      Store.replaceFile (one transaction per file)                       │
-  │    files gone since last run ─► SpotlightIndex.delete, Store.removeFile │
-  │    Report ◄─────────────────────────────────────────────────────────────┘
+  ├─ Indexer.run ──────────────────────────────────────────────┐
+  │    FileWalker.files ─► for each file:                        │
+  │      unchanged (date + size)? ─► skip                        │
+  │      Extractor.extract ─► Chunker.chunk                      │
+  │      Store.replaceFile (one transaction per file;            │
+  │                         triggers update chunks_fts)          │
+  │    files gone since last run ─► Store.removeFile             │
+  │    Report ◄──────────────────────────────────────────────────┘
   │
   └─ for each question:
        Retriever.retrieve
-         terms(in:) ─► SpotlightIndex.search ─► Store.chunks(ids:)
-           (empty? Store.chunks(matchingAnyOf:)) ─► rank (BM25)
+         keywords(in:) ─► Store.search (FTS5 MATCH "a"* OR "b"*, ORDER BY bm25)
        Answerer.answer
-         fit (tokenCount) ─► prompt ─► streamResponse ─► stdout
+         fit (tokenCount) ─► prompt ─► Answer.text ─► stdout / window
        print sources
 ```
 
@@ -51,36 +64,48 @@ All model access is in `Answerer`. The model is called once per question, throug
 ![How a question is answered, in six steps from the question to the answer with sources](images/ask-flow.svg)
 
 1. **Choose the model.** `Answerer(backend:)` holds `SystemLanguageModel.default`, and creates `PrivateCloudComputeLanguageModel()` only for `--model private-cloud`. See [Two model backends](#two-model-backends).
-2. **Check availability.** `FMRag.run()` calls `checkAvailability()` before indexing, so an unusable model fails the run early, unless `--index-only`.
-3. **Retrieve.** `Retriever.retrieve` returns up to top-k ranked passages. See [Spotlight as a candidate filter](#spotlight-as-a-candidate-filter-bm25-for-ranking).
+2. **Check availability.** `FMRag.run()` calls `checkAvailability()` before indexing, so an unusable model fails the run early, unless `--index-only`. The app calls it before each question, because the model can be switched in the window.
+3. **Retrieve.** `Retriever.retrieve` returns up to top-k passages from the store's full-text search, best first. See [Full-text search in the store](#full-text-search-in-the-store).
 4. **Fit.** `Answerer.fit` keeps as many of them as fit the context window. See [Fitting the context window](#fitting-the-context-window).
-5. **Prompt and stream.** `Answerer.prompt` numbers the passages, and a new `LanguageModelSession(model:instructions:)` streams the answer with `streamResponse(to:)`. Each snapshot holds the full text so far; only the new part is printed. See [Prompt](#prompt) and [One session per question](#one-session-per-question).
-6. **Sources.** `answer` returns the passages that reached the prompt, and `FMRag.ask` prints them, so every `[n]` matches a listed source.
+5. **Prompt and stream.** `Answerer.prompt` numbers the passages, and a new `LanguageModelSession(model:instructions:)` streams the answer with `streamResponse(to:)`. `answer` returns it as `Answer.text`, whose elements each hold the full text so far: the CLI prints only the new part, the app replaces the text it shows. Generation starts when the stream is iterated and stops when iteration ends. See [Prompt](#prompt) and [One session per question](#one-session-per-question).
+6. **Sources.** `Answer.sources` holds the passages that reached the prompt. Once the stream has finished, `Answer.cited(in:)` keeps those the answer cites as `[n]`, `[n, m]` or `[n-m]`, each with its prompt number. `FMRag.ask` prints them and the app lists them, each with its passage text as one plain paragraph (`Citation.plainText`), so every `[n]` matches a listed source and every listed source is cited. An answer that cites nothing lists no sources; `--verbose` reports how many passages were in the prompt.
 
 ## Design decisions
 
-### Spotlight as a candidate filter, BM25 for ranking
+### Full-text search in the store
 
-`CSSearchQuery` returns matches without a relevance order. fm-rag therefore uses Spotlight only to narrow the corpus to passages that contain at least one search term, capped at 200 candidates (`Retriever.spotlightLimit`). It then ranks those candidates itself with Okapi BM25 (`k1 = 1.2`, `b = 0.75`).
+`Retriever.retrieve` takes the question's keywords (`Retriever.keywords(in:)`: nouns and names, case and diacritics folded, stop words removed, at most 8) and calls `Store.search(_:limit:)`. That runs one SQLite FTS5 query over `chunks_fts`:
 
-- **Prefix matching on both sides.** The Spotlight query uses `"term*"cdw`: prefix match, ignoring case (`c`) and diacritics (`d`), on word boundaries (`w`). BM25 counts a token as a hit when it starts with the term. "index" therefore matches "indexing", and "zurcher" matches "Zürcher".
-- **Document frequency comes from the candidate set**, not the whole corpus. This is cheap and good enough, because the candidates are exactly the passages that contain the terms.
-- **Average length comes from the whole store** (`SELECT AVG(length)`), so length normalisation stays stable from one query to the next.
-- **The file path is scored along with the passage text**, so a question naming a file ("what's in the vacation policy?") favours `vacation.md`.
+```sql
+SELECT c.id, c.path, c.ordinal, c.text
+FROM (SELECT id, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) AS f
+JOIN chunks AS c ON c.id = f.id
+ORDER BY f.rank
+```
 
-### Local fallback
+- **Match expression.** `Store.matchExpression(for:)` quotes each keyword as a prefix term and joins them with `OR`: `"turm"* OR "babel"*`. Quoting makes FTS5 syntax characters plain text. The prefix lets "backup" find "backups".
+- **Ranking.** `rank` is FTS5's BM25. Rare keywords weigh more than common ones, and passages containing more of the keywords score higher, so a passage with every keyword usually comes first. One keyword that no passage contains doesn't hide the others. The retriever keeps this order, and `Answerer.fit` fills the prompt in it.
+- **Tokenizer.** `unicode61 remove_diacritics 2`: Unicode word boundaries, case-insensitive, diacritics ignored, no stemming.
+- **Ready at once.** The index is written in the same transaction as the passages, so a question right after indexing sees them. There is no background indexer that can lag or lose the index.
+- **Measured** (macOS 27.2): "Was geschah mit dem Turm zu Babel?" (`test1/bible.pdf`, 5,301 passages) finds Genesis 11 first. "How does the min cut algorithm work?" (`test2/mincut11.pdf`) fills all six slots.
+- **Still lexical.** An English question doesn't find German text, and "PTO" doesn't find "annual leave". See [Semantic retrieval](#extension-points).
 
-Core Spotlight indexes in the background. A query sent right after `indexSearchableItems` returns can come back empty. When the Spotlight result is empty, or contains no IDs the store knows, the retriever falls back to `Store.chunks(matchingAnyOf:)`: it reads the stored passages one at a time, keeps those whose text or path contains a search term (ignoring case and diacritics) and ranks them. Verbose mode reports which path was taken (`via Spotlight` or `via local fallback`). Memory stays small, but the time grows with the corpus: about 1.8 s per 1,000 files of 20 passages (measured in a debug build), so roughly 18 s at 10,000 files.
+#### Why Spotlight was removed
 
-### Search terms instead of the raw question
+Until December 2026 a per-folder Core Spotlight index (`CSSearchableIndex(name:)`, ranked `CSUserQuery`) found and ranked the passages, and the store only mapped its IDs to text. It was replaced because it often didn't return the right passages:
 
-`Retriever.terms(in:)` tags the question with `NLTagger` (`.lemma` scheme). For each word it keeps both the surface form and the lemma, so "backups" yields "backups" and "backup". It folds case and diacritics, drops words shorter than 3 characters, and removes a small English and German stop-word list. Sending these terms to Spotlight, joined with OR, gives far better recall than the full question, which would require phrase matches.
+- A user query requires every word (AND). One keyword missing from the passage hid it, which needed a retry with one keyword left out at a time (`relaxedKeywordSets`). `OR` was accepted but gave no meaningful order.
+- Spotlight indexes in the background, so a question right after indexing could find nothing.
+- Spotlight could drop a named index on its own; the indexer had to detect that and write every passage again.
+- The ranking couldn't be inspected, tuned or tested.
+
+FTS5 is part of the system `libsqlite3`, so the change adds no dependency. Spotlight items written by earlier versions are not removed by the current one: run `--remove-all` with an earlier build to clear them, or leave them.
 
 ### Fitting the context window
 
 The on-device model has a small context window, a few thousand tokens. `SystemLanguageModel.contextSize` returns it at runtime. `Answerer.fit` adds passages in rank order and measures the whole prompt with `SystemLanguageModel.tokenCount(for:)` each time. It stops before the prompt exceeds `contextSize - 900`, which leaves room for the instructions and the answer. If `tokenCount` throws, it estimates tokens as characters ÷ 3.
 
-That is why `--top-k` is an upper bound, and why the "Sources" list can be shorter than `k`: only the passages that reached the prompt are listed, so every listed source is one the model actually saw.
+That is why `--top-k` is an upper bound, and why the "Sources" list can be shorter than `k`: only passages that reached the prompt can be listed, so every listed source is one the model actually saw. Of those, only the ones the answer cites are listed.
 
 ### Two model backends
 
@@ -95,11 +120,11 @@ Both go through the same `LanguageModelSession` initialiser (`init(model: some L
 |---|---|---|
 | `checkAvailability()` | `availability` | `availability`, then `quotaUsage` (fails when the limit is reached, warns when it's close) |
 | Default `--top-k` | 6 | 15 (`Backend.defaultTopK`) |
-| Error mapping in `answer` | — | `PrivateCloudComputeLanguageModel.Error` (`networkFailure`, `quotaLimitReached`, `serviceUnavailable`) and the missing-entitlement error become `CLIError`s with a hint |
+| Error mapping in `answer` | — | `PrivateCloudComputeLanguageModel.Error` (`networkFailure`, `quotaLimitReached`, `serviceUnavailable`) and the missing-entitlement error become `FMRagError`s with a hint |
 
 The missing entitlement doesn't have its own error case. It surfaces as a `LanguageModelError` whose underlying errors contain `ModelManagerServices.ModelManagerError` code 1046, and `Answerer.isMissingEntitlement` searches the underlying-error chain for it. See the README for the entitlement and signing requirements; `Support/fm-rag.entitlements` holds the entitlement.
 
-**Privacy boundary.** Indexing, the store and retrieval never use the network. With `.privateCloud`, only the prompt for one question goes to Apple: the instructions, the selected passages and the question. `FMRag.run()` prints a notice on stderr before the first question.
+**Privacy boundary.** Indexing, the store and retrieval never use the network. With `.privateCloud`, only the prompt for one question goes to Apple: the instructions, the selected passages and the question. `FMRag.run()` prints a notice on stderr before the first question, and the app shows one under the question field while the cloud model is selected.
 
 ### One session per question
 
@@ -109,11 +134,13 @@ A `LanguageModelSession` keeps its transcript, and with about 4,000 tokens of pa
 
 Instructions (`Answerer.instructions`):
 
-> You answer questions using only the numbered context passages you are given. Cite the passages you used like [1] or [2]. If the passages do not contain the answer, say that the documents do not cover it. Answer in the language of the question. Be concise.
+> You answer the user's question using only the numbered context passages you are given. Answer exactly the question asked; do not summarize passages that are not relevant to it. The answer may be spread over several passages: combine what they say. Cite the passages you used like [1] or [2]. Only if no passage helps answer the question, say that the documents do not cover it. Answer in the language of the question. Be concise.
 
 Prompt body (`Answerer.prompt`):
 
 ```
+Question: <question>
+
 Context passages:
 [1] (relative/path.md)
 <passage text>
@@ -121,8 +148,10 @@ Context passages:
 [2] (other/file.pdf)
 <passage text>
 
-Question: <question>
+Answer this question from the passages above: <question>
 ```
+
+The question comes before and after the passages. With it only at the end, the on-device model often lost it behind several thousand tokens of passage text and summarized the first passage instead ("Who is Thomas Kausch?" got a description of the min-cut paper that names him). The instructions also say that an answer can be spread over passages, and that "the documents do not cover it" is only for when no passage helps; before, the model declined whenever no single passage answered the question.
 
 When retrieval finds nothing, the context reads `(none found)` and the model answers that the documents don't cover the question, rather than answering from general knowledge.
 
@@ -132,11 +161,11 @@ The macOS 27 SDK's `SpotlightSearchTool` (`_CoreSpotlight_FoundationModels`) can
 
 - It returns whole files or snippets, not passages sized for the small on-device context window.
 - The search isn't limited to the folder's own index and domain.
-- There is no BM25 ranking or local fallback, so results depend on what the model asks for and on Spotlight's indexing state.
+- Results depend on what the model asks for rather than on a fixed, repeatable query.
 - Passages arrive over several tool calls, so the `[n]` citations no longer map cleanly to a source list.
 - Every tool round trip adds latency and makes answers less repeatable.
 
-The fixed pipeline controls exactly what the model sees. To widen recall, extend the search terms instead (see [Query expansion](#extension-points)).
+The fixed pipeline controls exactly what the model sees. To widen recall, extend the keywords instead (see [Query expansion](#extension-points)). Spotlight is no longer used at all; see [Why Spotlight was removed](#why-spotlight-was-removed).
 
 ### Passage size
 
@@ -152,42 +181,22 @@ At this size, about 6–10 passages fit the context window. That balances precis
 
 ### Why the binary carries an Info.plist
 
-`CSSearchableIndex` attributes items to the caller's bundle identifier. A plain command-line binary has none, and Core Spotlight rejects its requests. `Package.swift` passes linker flags that embed `Support/Info.plist` into the binary's `__TEXT,__info_plist` section:
+An executable built by SwiftPM has no bundle identifier. `Package.swift` passes linker flags (`embedInfoPlist`) to both `FMRagCLI` and `FMRagApp` that embed `Support/Info.plist` into the binary's `__TEXT,__info_plist` section:
 
 ```swift
 .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
               "-Xlinker", "__info_plist", "-Xlinker", "Support/Info.plist"])
 ```
 
-`Bundle.main` then reports `CFBundleIdentifier = li.kausch.fm-rag`. Because these are `unsafeFlags`, the package can't be used as a dependency of another package. That doesn't matter for an executable.
+`Bundle.main` then reports `CFBundleIdentifier = li.kausch.fm-rag` in both. It was added because Core Spotlight rejects callers without one. fm-rag no longer uses Core Spotlight, but the flags stay: the signed binary with the Private Cloud Compute entitlement has only been tested with them. The flags are `unsafeFlags`, which SwiftPM only accepts in a root package. They are set only on the executables, so the `FMRagCore` library has none and another package could depend on it.
 
 ### One index per folder
 
-`Store.id(for:)` is the first 8 bytes of the SHA-256 of the folder's standardised absolute path, as 16 hex characters. It names three things:
+`Store.id(for:)` is the first 8 bytes of the SHA-256 of the folder's standardised absolute path, as 16 hex characters. It names the store database, `~/Library/Application Support/fm-rag/<id>.sqlite`, and prefixes every passage ID. Separate folders never see each other's passages, and `--rebuild` on one folder leaves the others alone.
 
-- the Core Spotlight index: `CSSearchableIndex(name: "fm-rag-<id>")`
-- the `domainIdentifier` of every item, which every query also filters on
-- the store database: `~/Library/Application Support/fm-rag/<id>.sqlite`
-
-Separate folders never see each other's passages, and `--rebuild` on one folder (`deleteAllSearchableItems` on its named index) leaves the others alone.
+`--remove-all` (and **Remove All Indexes** in the app) calls `Indexer.removeAllIndexes()`. It finds the indexed folders through `Store.indexedFolders()`, which lists the `<id>.sqlite` files, and deletes each database with its `-wal` and `-shm` files (`Store.deleteDatabase(id:)`).
 
 ## Data formats
-
-### Spotlight items
-
-One `CSSearchableItem` per passage:
-
-| Field | Value |
-|---|---|
-| `uniqueIdentifier` | `<id>:<relative path>#<passage index>`, e.g. `3fa1…:docs/setup.md#2` |
-| `domainIdentifier` | `<id>` |
-| `attributeSet.contentType` | `UTType.text` |
-| `title` | relative path |
-| `displayName` | `<relative path> #<passage index + 1>` |
-| `textContent` | passage text, which is what gets searched |
-| `contentURL` | file URL of the source document |
-
-Queries only fetch the `title` attribute. The passage text is read from the store, because Core Spotlight doesn't reliably return `textContent` to queries.
 
 ### Store (`<id>.sqlite`)
 
@@ -199,15 +208,21 @@ files  (path TEXT PRIMARY KEY, modified REAL NOT NULL, size INTEGER NOT NULL)
 chunks (id TEXT PRIMARY KEY,                                -- 3fa1…:policies/vacation.md#0
         path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
         ordinal INTEGER NOT NULL, text TEXT NOT NULL,
-        length INTEGER NOT NULL)                            -- characters, for BM25
+        length INTEGER NOT NULL)                            -- characters; unused, kept for existing databases
 INDEX chunks_by_path ON chunks(path, ordinal)
+chunks_fts USING fts5(id UNINDEXED, text,                  -- full-text index over chunks
+                      tokenize = 'unicode61 remove_diacritics 2')
+TRIGGER chunks_fts_insert AFTER INSERT ON chunks           -- copies id and text
+TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- also fires for cascading deletes
 ```
 
 - `modified` is seconds since 1 January 2001 as an 8-byte float, so it reads back as the identical `Date`.
-- A file counts as unchanged when both `modified` and `size` match. Otherwise its old passages are deleted from Spotlight, the new ones are added, and `Store.replaceFile` swaps the file's rows in one transaction.
-- Nothing is loaded up front. Opening a store reads no passages; a question reads only Spotlight's candidates (`WHERE id IN (…)`); the average length is one aggregate query. Memory use doesn't grow with the folder.
+- A file counts as unchanged when both `modified` and `size` match. Otherwise `Store.replaceFile` swaps the file's rows in one transaction, and the triggers update `chunks_fts` in the same transaction.
+- `chunks_fts` keeps its own copy of the text and ID, which roughly doubles the database size. An external-content table would avoid the copy but is keyed on the `chunks` rowid, which is implicit (the primary key is `id TEXT`) and may change on `VACUUM`.
+- Databases created before `chunks_fts` existed get it filled once when opened, from `chunks`, and the meta key `fts` records that. No re-extraction is needed.
+- Nothing is loaded up front. Opening a store reads no passages; a question reads only the top-k passages the search returns. Memory use doesn't grow with the folder.
 - The database runs in WAL mode with `synchronous = NORMAL`; `-wal` and `-shm` files sit next to it.
-- If the recorded `root` doesn't match the folder, which only happens on a hash collision, the database is emptied. Spotlight entries left over from before then stay until `--rebuild`.
+- If the recorded `root` doesn't match the folder, which only happens on a hash collision, the database is emptied.
 - Earlier versions kept a JSON file (`<id>.json`). It isn't read or migrated; each folder is indexed again once, and the old file can be deleted.
 
 ### How the store uses SQLite
@@ -216,18 +231,19 @@ INDEX chunks_by_path ON chunks(path, ordinal)
 
 | `Store` method | SQL | Called by |
 |---|---|---|
-| `init(for:in:)` | `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`), then checks `meta.root` | `FMRag.run` |
+| `init(for:in:)` | `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`, FTS5 table, triggers), checks `meta.root`, fills `chunks_fts` once for older databases | `FMRag.run` |
 | `fileEntry(for:)` | `SELECT modified, size FROM files WHERE path = ?` and the file's chunk IDs | `Indexer` |
 | `filePaths()` | `SELECT path FROM files ORDER BY path` | `Indexer` (removed files) |
 | `replaceFile(_:modified:size:chunks:)` | one transaction: delete the file row, insert it again, insert each passage | `Indexer` |
 | `removeFile(_:)` | `DELETE FROM files WHERE path = ?` (passages follow through `ON DELETE CASCADE`) | `Indexer` |
 | `removeAll()` | `DELETE FROM chunks; DELETE FROM files` | `Indexer` with `--rebuild` |
-| `chunks(ids:)` | `SELECT … FROM chunks WHERE id IN (?, …)`, in batches of 500, returned in the order of the IDs | `Retriever` |
-| `chunks(matchingAnyOf:)` | reads all passages one row at a time and keeps those containing a term | `Retriever` (local fallback) |
-| `averageLength` | `SELECT AVG(length) FROM chunks` | `Retriever` (BM25) |
+| `search(_:limit:)` | FTS5 `MATCH ?` on `chunks_fts`, `ORDER BY rank` (BM25), joined to `chunks` | `Retriever` |
+| `chunks(ids:)` | `SELECT … FROM chunks WHERE id IN (?, …)`, in batches of 500, returned in the order of the IDs | tests |
 | `fileCount`, `chunkCount` | `SELECT COUNT(*)` | `FMRag` (summary line) |
+| `indexedFolders(in:)` (static) | lists `<id>.sqlite` files, reads each `meta.root` | `Indexer.removeAllIndexes` |
+| `deleteDatabase(id:in:)` (static) | none; deletes the database file and its `-wal` and `-shm` files | `Indexer.removeAllIndexes` |
 
-All values are bound, never pasted into the SQL, so file names and passage text can contain any character. A `Store` is used by one task at a time (indexing, then questions); the connection is opened with `SQLITE_OPEN_FULLMUTEX` as a safety net.
+All values are bound, never pasted into the SQL (the FTS5 match expression too), so file names and passage text can contain any character. A `Store` is used by one task at a time (indexing, then questions); the connection is opened with `SQLITE_OPEN_FULLMUTEX` as a safety net.
 
 ### Why SQLite instead of JSON
 
@@ -244,36 +260,36 @@ SQLite is slightly larger on disk (the index on `path` and the `length` column),
 
 | Situation | Behaviour |
 |---|---|
-| Bad arguments, missing or nonexistent folder, `--top-k` < 1 | ArgumentParser prints `Error: …` and the usage line, exit code 64 |
-| No readable documents | `CLIError`, printed as `Error: …`, exit code 1 |
-| Model unavailable | `CLIError`, exit code 1 before indexing, unless `--index-only` |
+| Bad arguments, missing or nonexistent folder, `--top-k` < 1, `--remove-all` with a folder or other options | ArgumentParser prints `Error: …` and the usage line, exit code 64 |
+| No readable documents | `FMRagError`, printed as `Error: …`, exit code 1 |
+| Model unavailable | `FMRagError`, exit code 1 before indexing, unless `--index-only` |
 | A file can't be read or has no text | Counted as unreadable, skipped, indexing continues |
-| Spotlight indexing call fails | Error propagates, run stops with exit code 1; files finished before the error stay recorded, the rest are retried next run |
-| Spotlight query fails | Treated as an empty result, so the local fallback runs |
+| Store write fails while indexing | Error propagates, run stops with exit code 1; files finished before the error stay recorded, the rest are retried next run |
+| Search fails | Treated as an empty result: no passages, and the model says the documents don't cover the question |
 | Generation fails (for example a guardrail violation, context overflow, or a Private Cloud Compute network, quota or entitlement error) | `Error: …` on stderr. With `-q` the exit code is 1; in interactive mode the next question still works. |
 
 ## Command-line interface
 
-`FMRag` is an `AsyncParsableCommand` from swift-argument-parser and the program's `@main` entry point. Its properties declare the interface (`@Argument directory`, `@Option question`, `@Option model`, `@Option topK`, `@Flag rebuild`, `indexOnly`, `verbose`), and their `help:` strings produce `--help`. Argument problems are reported from `validate()` as `ValidationError`, which ArgumentParser turns into exit code 64 with a usage line. Run-time problems are thrown from `run()`, usually as `CLIError`, and exit with code 1.
+`FMRag` is an `AsyncParsableCommand` from swift-argument-parser and the program's `@main` entry point. Its properties declare the interface (`@Argument directory`, `@Option question`, `@Option model`, `@Option topK`, `@Flag rebuild`, `indexOnly`, `removeAll`, `verbose`). The directory is optional only so that `--remove-all` can stand alone; `validate()` requires it otherwise, and their `help:` strings produce `--help`. Argument problems are reported from `validate()` as `ValidationError`, which ArgumentParser turns into exit code 64 with a usage line. Run-time problems are thrown from `run()`, usually as `FMRagError`, and exit with code 1.
 
 The directory argument is converted to a standardised file URL by a `transform` closure, which also expands `~`, so a path passed in quotes works the same as an unquoted one. `completion: .directory` makes generated shell completion scripts offer folder names.
 
-The package also uses `unsafeFlags` (see [Why the binary carries an Info.plist](#why-the-binary-carries-an-infoplist)). SwiftPM only allows those in root packages, which is fine for an executable, and has no effect on the ArgumentParser dependency.
+The `FMRagCLI` target also uses `unsafeFlags` (see [Why the binary carries an Info.plist](#why-the-binary-carries-an-infoplist)). They have no effect on the ArgumentParser dependency.
 
 ## Extension points
 
 **Exclude more folders.** `FileWalker.skippedDirectories` lists the folder names that are never entered. A per-folder ignore file would be read there.
 
-**Support another file type.** Add the extension to `Extractor.textExtensions` if it's plain text, or add a branch in `Extractor.extract` that returns its text. Nothing else needs changing.
+**Support another file type.** Add the extension to `Extractor.textExtensions` if it's plain text, or add a branch in `Extractor.extract` that returns its text. Source code is excluded on purpose (`Extractor.codeExtensions`, and any `UTType` conforming to `.sourceCode`): code passages crowd out the prose that explains it. Nothing else needs changing.
 
 **Change passage size.** Set `Chunker.targetSize` and `overlap`. Run with `--rebuild` afterwards, because existing passages aren't re-split.
 
-**Semantic retrieval.** Replace or supplement `SpotlightIndex.search` with vector search, for example `NLContextualEmbedding` over each passage, with the vectors kept in the store, and merge the candidates before BM25. Letting the model run its own Spotlight searches was considered and rejected; see [No model-driven Spotlight search](#no-model-driven-spotlight-search).
+**Semantic retrieval.** FTS5 matches words, not meaning. Passage vectors (for example from `NLContextualEmbedding`) could be stored as BLOBs next to `chunks` and searched by cosine similarity, then merged with the FTS5 order by reciprocal rank fusion. Letting the model run its own searches was considered and rejected; see [No model-driven Spotlight search](#no-model-driven-spotlight-search).
 
 **Follow-up questions.** Before retrieval, ask the model to rewrite the new question as a standalone question using the previous question and answer, then run the normal pipeline on the rewritten question.
 
-**Query expansion.** Ask the model for synonyms of the search terms with a `@Generable` struct and add them to the terms. This helps when the user's words differ from the documents'.
+**Query expansion.** Ask the model for synonyms of the keywords with a `@Generable` struct and add them to the search terms. This helps when the user's words differ from the documents'.
 
 **Add an option.** Add an `@Option` or `@Flag` property to `FMRag` with a `help:` text, check it in `validate()` if needed, and update the README's options table.
 
-**Delete an index.** Add a `--forget` flag that calls `SpotlightIndex.deleteAll()` and removes the store database (with its `-wal` and `-shm` files).
+**Delete one folder's index.** `--remove-all` removes every folder. A `--forget <directory>` flag would do the same as `Indexer.removeAllIndexes` for one ID: `Store.deleteDatabase(id:)`.

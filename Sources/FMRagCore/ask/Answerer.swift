@@ -2,8 +2,8 @@ import Foundation
 import FoundationModels
 
 /// Generates an answer to a question from retrieved passages, using either Apple's on-device
-/// foundation model or its server model on Private Cloud Compute, and streams it to
-/// standard output.
+/// foundation model or its server model on Private Cloud Compute, and streams it to the
+/// caller.
 ///
 /// ## Overview
 ///
@@ -14,7 +14,7 @@ import FoundationModels
 ///    nothing leaves the Mac) or `PrivateCloudComputeLanguageModel` (``Backend/privateCloud``,
 ///    the prompt is sent to Apple's servers). The cloud model is only created when it's selected.
 /// 2. **Availability.** ``checkAvailability()`` turns the selected model's availability state
-///    into a readable ``CLIError`` before any work is done: for the on-device model
+///    into a readable ``FMRagError`` before any work is done: for the on-device model
 ///    `deviceNotEligible`, `appleIntelligenceNotEnabled` or `modelNotReady`; for the cloud model
 ///    `deviceNotEligible` or `systemNotReady`, plus an exhausted usage quota. It warns on stderr
 ///    when the quota is close to its limit.
@@ -25,8 +25,9 @@ import FoundationModels
 ///    larger one is fetched from the service, falling back to 8,192. Prompts are measured with
 ///    the on-device tokenizer for both models, or estimated as characters ÷ 3.
 /// 4. **Generation.** It opens a new `LanguageModelSession` with ``instructions``, sends the
-///    prompt built by ``prompt(_:passages:)``, and prints the response as it streams. Each
-///    snapshot contains the full text so far; only the new suffix is printed.
+///    prompt built by ``prompt(_:passages:)``, and hands the response out as it streams, as
+///    ``Answer/text``. Each element holds the full text so far. Printing or displaying it is
+///    the caller's job: the CLI prints only the new suffix, the app replaces its text.
 ///
 /// ## Grounding
 ///
@@ -46,23 +47,25 @@ import FoundationModels
 /// ```swift
 /// let answerer = Answerer()
 /// try answerer.checkAvailability()
-/// let used = try await answerer.answer("How long are backups kept?", hits: hits)
-/// // stdout: "Backups are kept for 30 days [1]."
-/// // `used` holds the passages that fit into the prompt, i.e. the real sources.
+/// let answer = await answerer.answer("How long are backups kept?", hits: hits)
+/// for try await text in answer.text { show(text) }   // "Backups are kept for 30 days [1]."
+/// // `answer.sources` holds the passages that fit into the prompt, i.e. the real sources;
+/// // `answer.cited(in: finalText)` keeps the ones the answer cites, with their numbers.
 /// ```
 ///
-/// - Important: The returned passages, not the input `hits`, are what the model saw. Print
-///   those as sources, so citations `[n]` line up with the list.
+/// - Important: ``Answer/sources``, not the input `hits`, are what the model saw. List the
+///   sources with ``Answer/cited(in:)``, which keeps their prompt numbers, so citations `[n]`
+///   line up with the list.
 /// - Note: The on-device model is small and can misread passages or mix up facts between
 ///   them. Treat answers as pointers to the cited sources.
 /// - Important: Private Cloud Compute requires the managed entitlement
 ///   `com.apple.developer.private-cloud-compute` (see `Support/fm-rag.entitlements`). Without it
-///   generation fails with `ModelManagerError` 1046, which `answer` reports as a ``CLIError``
+///   generation fails with `ModelManagerError` 1046, which ``Answer/text`` reports as an ``FMRagError``
 ///   explaining the requirement. Cloud network, quota and service errors are translated the same way.
 /// - SeeAlso: ``Retriever`` for where `hits` come from.
-struct Answerer {
+public struct Answerer: Sendable {
     /// Which language model generates the answers.
-    enum Backend: String, CaseIterable, Sendable {
+    public enum Backend: String, CaseIterable, Sendable {
         /// Apple's on-device model (`SystemLanguageModel.default`). Nothing leaves the Mac.
         case onDevice = "on-device"
         /// Apple's server model on Private Cloud Compute (`PrivateCloudComputeLanguageModel`).
@@ -71,48 +74,50 @@ struct Answerer {
 
         /// Passages to retrieve when `--top-k` is not given. The cloud model's larger context
         /// window has room for more sources.
-        var defaultTopK: Int { self == .onDevice ? 6 : 15 }
+        public var defaultTopK: Int { self == .onDevice ? 6 : 15 }
     }
 
     /// The model this answerer uses.
-    let backend: Backend
+    public let backend: Backend
     private let onDevice = SystemLanguageModel.default
     private let cloud: PrivateCloudComputeLanguageModel?
 
     /// Creates an answerer that uses `backend`.
-    init(backend: Backend = .onDevice) {
+    public init(backend: Backend = .onDevice) {
         self.backend = backend
         // Only create the cloud model when it is used.
         self.cloud = backend == .privateCloud ? PrivateCloudComputeLanguageModel() : nil
     }
 
     /// The system instructions: answer only from the passages, cite them, admit gaps.
-    static let instructions = """
-        You answer questions using only the numbered context passages you are given. \
+    public static let instructions = """
+        You answer the user's question using only the numbered context passages you are given. \
+        Answer exactly the question asked; do not summarize passages that are not relevant to it. \
+        The answer may be spread over several passages: combine what they say. \
         Cite the passages you used like [1] or [2]. \
-        If the passages do not contain the answer, say that the documents do not cover it. \
+        Only if no passage helps answer the question, say that the documents do not cover it. \
         Answer in the language of the question. Be concise.
         """
 
-    /// Throws a readable `CLIError` if the selected model can't be used right now:
+    /// Throws a readable ``FMRagError`` if the selected model can't be used right now:
     /// unavailable on this Mac or, for Private Cloud Compute, over its usage quota.
-    func checkAvailability() throws {
+    public func checkAvailability() throws {
         switch backend {
         case .onDevice:
             if case .unavailable(let reason) = onDevice.availability {
-                throw CLIError("The on-device foundation model is unavailable: \(reason). " +
+                throw FMRagError("The on-device foundation model is unavailable: \(reason). " +
                                "Make sure Apple Intelligence is enabled in System Settings.")
             }
         case .privateCloud:
             guard let cloud else { return }
             if case .unavailable(let reason) = cloud.availability {
-                throw CLIError("The Private Cloud Compute model is unavailable: \(reason). " +
+                throw FMRagError("The Private Cloud Compute model is unavailable: \(reason). " +
                                "It needs Apple Intelligence and an internet connection. " +
                                "Use --model on-device to answer locally.")
             }
             let quota = cloud.quotaUsage
             if quota.isLimitReached {
-                throw CLIError(Self.quotaReachedMessage(resetDate: quota.resetDate))
+                throw FMRagError(Self.quotaReachedMessage(resetDate: quota.resetDate))
             }
             if case .belowLimit(let below) = quota.status, below.isApproachingLimit {
                 log("Note: you are approaching the Private Cloud Compute usage limit.")
@@ -120,30 +125,85 @@ struct Answerer {
         }
     }
 
-    /// Streams the answer to stdout and returns the passages that were put into the prompt.
-    @discardableResult
-    func answer(_ question: String, hits: [Retriever.Hit]) async throws -> [Retriever.Hit] {
+    /// An answer being generated: the passages the model sees, and the streamed text.
+    public struct Answer: Sendable {
+        /// The passages that fit into the prompt, numbered `[1]`, `[2]`, … like the citations.
+        public let sources: [Retriever.Hit]
+        /// The answer as it is generated. Each element is the full text so far, not a delta.
+        /// Fails with an ``FMRagError`` for Private Cloud Compute problems, otherwise with the
+        /// framework's own error (for example a guardrail violation).
+        public let text: AsyncThrowingStream<String, any Error>
+
+        /// The sources that `text`, the finished answer, cites, in the order of their numbers.
+        ///
+        /// Each keeps its number from the prompt, so `[3]` in the answer still matches the
+        /// listed `[3]` when `[1]` and `[2]` are not cited. Numbers without a passage are ignored.
+        /// When the answer cites nothing, for example because the documents did not cover the
+        /// question, the result is empty.
+        public func cited(in text: String) -> [Citation] {
+            Answerer.citationNumbers(in: text)
+                .filter { sources.indices.contains($0 - 1) }
+                .map { Citation(number: $0, hit: sources[$0 - 1]) }
+        }
+    }
+
+    /// A source the answer cites, with the number it has in the prompt and in the answer.
+    public struct Citation: Sendable {
+        /// The number used in the answer's `[n]`, counted from 1.
+        public let number: Int
+        /// The cited passage.
+        public let hit: Retriever.Hit
+
+        /// The passage as one plain paragraph: whitespace runs, including the line breaks
+        /// that PDF extraction leaves in mid-sentence, become single spaces.
+        public var plainText: String {
+            hit.chunk.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+    }
+
+    /// The passage numbers cited in `text`, sorted and without duplicates.
+    ///
+    /// Reads the forms the model writes: `[1]`, `[1][2]`, `[1, 3]`, `[1; 3]` and ranges such as
+    /// `[2-4]` or `[2–4]`. Brackets holding anything other than numbers and these separators,
+    /// such as `[note]`, are not citations.
+    static func citationNumbers(in text: String) -> [Int] {
+        var numbers = Set<Int>()
+        for match in text.matches(of: /\[\s*(\d+(?:\s*[,;\-–]\s*\d+)*)\s*\]/) {
+            for part in match.1.split(whereSeparator: { $0 == "," || $0 == ";" }) {
+                let bounds = part.split(whereSeparator: { $0 == "-" || $0 == "–" })
+                    .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                guard let first = bounds.first, let last = bounds.last else { continue }
+                // A reversed or very wide range is a typo, not a citation of every passage.
+                if last >= first, last - first < 100 { numbers.formUnion(first...last) }
+            }
+        }
+        return numbers.sorted()
+    }
+
+    /// Fits `hits` into the prompt and starts generating the answer.
+    ///
+    /// Nothing is generated until ``Answer/text`` is iterated; ending the iteration early
+    /// cancels generation.
+    public func answer(_ question: String, hits: [Retriever.Hit]) async -> Answer {
         let used = await fit(hits, question: question)
         let prompt = Self.prompt(question, passages: used)
-
-        var printed = ""
-        do {
-            for try await snapshot in makeSession().streamResponse(to: prompt) {
-                let text = snapshot.content
-                if text.hasPrefix(printed) {
-                    print(text.dropFirst(printed.count), terminator: "")
-                } else {
-                    print("\n" + text, terminator: "")
+        let session = makeSession()
+        let backend = backend
+        let text = AsyncThrowingStream<String, any Error> { continuation in
+            let task = Task {
+                do {
+                    for try await snapshot in session.streamResponse(to: prompt) {
+                        continuation.yield(snapshot.content)
+                    }
+                    continuation.finish()
+                } catch {
+                    let message = Self.cloudErrorMessage(for: error, backend: backend)
+                    continuation.finish(throwing: message.map(FMRagError.init) ?? error)
                 }
-                fflush(stdout)
-                printed = text
             }
-        } catch {
-            if !printed.isEmpty { print() }
-            throw cloudErrorMessage(for: error).map(CLIError.init) ?? error
+            continuation.onTermination = { _ in task.cancel() }
         }
-        print()
-        return used
+        return Answer(sources: used, text: text)
     }
 
     private func makeSession() -> LanguageModelSession {
@@ -190,9 +250,9 @@ struct Answerer {
 
     /// A readable message for a Private Cloud Compute failure, or `nil` for any other error,
     /// which is then reported with its own description.
-    private func cloudErrorMessage(for error: any Error) -> String? {
+    private static func cloudErrorMessage(for error: any Error, backend: Backend) -> String? {
         guard backend == .privateCloud else { return nil }
-        if Self.isMissingEntitlement(error) {
+        if isMissingEntitlement(error) {
             return """
                 This binary is not allowed to use Private Cloud Compute. Apple requires the managed \
                 entitlement com.apple.developer.private-cloud-compute, which must be requested from Apple \
@@ -206,7 +266,7 @@ struct Answerer {
         case .networkFailure:
             return "Could not reach Private Cloud Compute. Check your internet connection, or use --model on-device."
         case .quotaLimitReached(let limit):
-            return Self.quotaReachedMessage(resetDate: limit.resetDate)
+            return quotaReachedMessage(resetDate: limit.resetDate)
         case .serviceUnavailable:
             return "Private Cloud Compute is temporarily unavailable. Try again later, or use --model on-device."
         case let error?:
@@ -220,15 +280,17 @@ struct Answerer {
     }
 
     /// Numbered passages with their file paths, followed by the question.
-    static func prompt(_ question: String, passages: [Retriever.Hit]) -> String {
+    public static func prompt(_ question: String, passages: [Retriever.Hit]) -> String {
         let context = passages.enumerated().map { i, hit in
             "[\(i + 1)] (\(hit.chunk.path))\n\(hit.chunk.text)"
         }.joined(separator: "\n\n")
         return """
+            Question: \(question)
+
             Context passages:
             \(context.isEmpty ? "(none found)" : context)
 
-            Question: \(question)
+            Answer this question from the passages above: \(question)
             """
     }
 }
