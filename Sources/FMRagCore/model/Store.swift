@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The on-disk record of what has been indexed for one folder, kept in an SQLite database.
@@ -44,8 +43,8 @@ import Foundation
 /// `unicode61` with `remove_diacritics 2`, so case and diacritics don't matter ("Büro"
 /// matches "buro").
 ///
-/// Databases from earlier development versions are not migrated; remove them with
-/// `--remove-all` and index again.
+/// Databases from earlier development versions are not migrated; delete them and index
+/// again.
 ///
 /// ## Passage IDs
 ///
@@ -53,27 +52,23 @@ import Foundation
 /// `id` is a number SQLite assigns on insert; it links the passage to its full-text index rows
 /// and is valid only within one database. A file that is indexed again gets new IDs.
 ///
-/// ## Identity and location
+/// ## Location
 ///
-/// ``id(for:)`` derives a stable 16-character hex ID from the first 8 bytes of the SHA-256
-/// of the folder's standardised absolute path (`..` and trailing slashes removed, symlinks
-/// not resolved). It names the database (`<directory>/<id>.sqlite`, see
-/// ``location(for:in:)``). Moving or renaming
-/// the folder, or opening it through a symlink, gives it a new ID and therefore a fresh
-/// index. Changing how the ID is computed would orphan every existing index.
+/// The database lives in the folder it describes: `<folder>/.fm-rag/index.sqlite`
+/// (``location(for:)``). Every path in it is relative to the folder, and nothing records the
+/// folder's absolute path, so the index stays valid when the folder is moved, renamed, copied
+/// or opened through a symlink. Opening a store creates `.fm-rag` with a `.gitignore` that
+/// ignores everything in it, so the index never shows up in a git repository. fm-rag needs
+/// write access to the folder; without it, opening fails with an ``FMRagError``.
 ///
-/// The directory defaults to ``defaultDirectory`` (`~/Library/Application Support/fm-rag`).
-/// Tests use ``inMemory(for:)`` or a temporary directory.
+/// ``FileWalker`` skips `.fm-rag`, so the index is never indexed. Deleting the folder
+/// forgets the index. Tests use ``inMemory(for:)`` or a temporary folder.
 ///
 /// ## Consistency
 ///
 /// Each file is replaced in one transaction (``replaceFile(_:modified:size:passages:)``), so
 /// an interrupted run keeps every file indexed so far and never leaves a file half
 /// recorded. The database uses write-ahead logging (`-wal` and `-shm` files next to it).
-///
-/// The database doesn't record which folder it belongs to; the file name, a 64-bit hash of
-/// the path, does. Two folders would share a database only through a hash collision, which
-/// is negligible (about 3 × 10⁻¹² for 10,000 folders), so it isn't checked.
 ///
 /// ## Example
 ///
@@ -155,99 +150,46 @@ public final class Store: @unchecked Sendable {
         END;
         """
 
-    // MARK: - Identity and location
+    // MARK: - Location
 
-    /// Where stores are kept unless told otherwise: `~/Library/Application Support/fm-rag`.
-    ///
-    /// The directory is created by ``init(for:in:)`` when it doesn't exist yet.
-    public static var defaultDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "fm-rag", directoryHint: .isDirectory)
-    }
+    /// The name of the folder that holds the index, inside the indexed folder.
+    static let directoryName = ".fm-rag"
 
-    /// A stable 16-character hex ID for a folder.
-    ///
-    /// The ID is the first 8 bytes of the SHA-256 of the folder's standardised path, so the
-    /// same folder always gets the same ID, across runs and machines. It names the database.
-    ///
-    /// ```swift
-    /// Store.id(for: URL(filePath: "/Users/me/Docs"))   // "2d9b9142c206a3a6"
-    /// ```
-    ///
-    /// - Parameter root: The indexed folder. `..` and a trailing slash are removed first;
-    ///   symlinks are not resolved, so a folder opened through a symlink gets another ID.
-    /// - Returns: 16 lowercase hex characters.
-    public static func id(for root: URL) -> String {
-        let digest = SHA256.hash(data: Data(root.standardizedFileURL.path.utf8))
-        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// The database file for a folder: `<directory>/<id>.sqlite`.
+    /// The database file for a folder: `<root>/.fm-rag/index.sqlite`.
     ///
     /// SQLite keeps two companion files next to it while it is open, `-wal` and `-shm`.
-    /// Deleting all three forgets the folder's index.
+    /// Deleting `.fm-rag` forgets the folder's index.
     ///
-    /// - Parameters:
-    ///   - root: The indexed folder.
-    ///   - directory: The directory that holds the stores.
+    /// - Parameter root: The indexed folder.
     /// - Returns: The database URL; the file need not exist.
-    static func location(for root: URL, in directory: URL = defaultDirectory) -> URL {
-        directory.appending(path: "\(id(for: root)).sqlite")
-    }
-
-    // MARK: - All stores
-
-    /// The IDs of every store in `directory`, sorted.
-    ///
-    /// A store is a file named `<id>.sqlite` where `<id>` is 16 lowercase hex characters,
-    /// the form ``id(for:)`` produces; other files are ignored. The files aren't opened, so a
-    /// damaged database is listed too and can be removed.
-    ///
-    /// - Parameter directory: The directory that holds the stores.
-    /// - Returns: The IDs, or an empty array when the directory doesn't exist.
-    /// - Throws: A file system error if the directory exists but can't be listed.
-    static func storeIDs(in directory: URL = defaultDirectory) throws -> [String] {
-        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-        let hex = Set("0123456789abcdef")
-        return try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .filter { $0.hasSuffix(".sqlite") }
-            .map { String($0.dropLast(".sqlite".count)) }
-            .filter { $0.count == 16 && $0.allSatisfy(hex.contains) }
-            .sorted()
-    }
-
-    /// Deletes a folder's database with its `-wal` and `-shm` files.
-    ///
-    /// Missing files are ignored. No ``Store`` for this folder should be open.
-    ///
-    /// - Parameters:
-    ///   - id: The folder's ID (``id(for:)``).
-    ///   - directory: The directory that holds the stores.
-    /// - Throws: A file system error if an existing file can't be deleted.
-    static func deleteDatabase(id: String, in directory: URL = defaultDirectory) throws {
-        for suffix in ["", "-wal", "-shm"] {
-            let url = directory.appending(path: "\(id).sqlite\(suffix)")
-            if FileManager.default.fileExists(atPath: url.path) {
-                try FileManager.default.removeItem(at: url)
-            }
-        }
+    static func location(for root: URL) -> URL {
+        root.appending(path: directoryName, directoryHint: .isDirectory).appending(path: "index.sqlite")
     }
 
     // MARK: - Opening
 
-    /// Opens the store for a folder, creating the directory and the database if needed.
+    /// Opens the store in `<root>/.fm-rag`, creating the folder and the database if needed.
     ///
     /// Opening is cheap whatever the size of the store: it creates missing tables but reads
-    /// no passages.
+    /// no passages. A new `.fm-rag` gets a `.gitignore` containing `*`.
     ///
-    /// - Parameters:
-    ///   - root: The folder to index or ask about.
-    ///   - directory: Where the database lives; defaults to ``defaultDirectory``.
-    /// - Throws: A file system error if the directory can't be created, or
-    ///   ``SQLiteDatabase/Error`` if the file can't be opened or isn't an SQLite database.
-    public convenience init(for root: URL, in directory: URL = defaultDirectory) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let database = try SQLiteDatabase(path: Self.location(for: root, in: directory).path)
+    /// - Parameter root: The folder to index or ask about.
+    /// - Throws: ``FMRagError`` if `.fm-rag` can't be created, for example in a read-only
+    ///   folder; ``SQLiteDatabase/Error`` if the database can't be opened or isn't an SQLite
+    ///   database.
+    public convenience init(for root: URL) throws {
+        let location = Self.location(for: root)
+        let directory = location.deletingLastPathComponent()
+        do {
+            if !FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                try Data("*\n".utf8).write(to: directory.appending(path: ".gitignore"))
+            }
+        } catch {
+            throw FMRagError("Can't create the index folder \(directory.path): \(error.localizedDescription) "
+                             + "fm-rag needs write access to the folder.")
+        }
+        let database = try SQLiteDatabase(path: location.path)
         try self.init(root: root, database: database)
     }
 

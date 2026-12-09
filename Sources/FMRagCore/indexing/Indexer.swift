@@ -122,28 +122,4 @@ public struct Indexer: Sendable {
         }
         return report
     }
-
-    // MARK: - Removing every index
-
-    /// Removes the index of every folder fm-rag has indexed by deleting its store.
-    ///
-    /// Every `<id>.sqlite` file in `directory` is deleted with its `-wal` and `-shm` files
-    /// (``Store/storeIDs(in:)``); the databases aren't opened. No ``Store`` should be open
-    /// while this runs.
-    ///
-    /// Spotlight items written by versions of fm-rag that used Core Spotlight are not
-    /// removed here.
-    ///
-    /// - Parameter directory: The directory that holds the stores; defaults to
-    ///   ``Store/defaultDirectory``.
-    /// - Returns: The IDs of the stores that were removed, sorted.
-    /// - Throws: A file system error; stores removed before it stay removed.
-    @discardableResult
-    public static func removeAllIndexes(in directory: URL = Store.defaultDirectory) async throws -> [String] {
-        let ids = try Store.storeIDs(in: directory)
-        for id in ids {
-            try Store.deleteDatabase(id: id, in: directory)
-        }
-        return ids
-    }
 }

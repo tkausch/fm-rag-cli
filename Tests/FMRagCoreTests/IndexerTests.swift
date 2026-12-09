@@ -47,6 +47,20 @@ final class IndexerTests {
         #expect(try store.fileCount == 0)
     }
 
+    @Test("A moved folder keeps its index: nothing is indexed again")
+    func movedFolder() async throws {
+        let before = root.appending(path: "before", directoryHint: .isDirectory)
+        let after = root.appending(path: "after", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: before, withIntermediateDirectories: true)
+        try Data("Backups are kept for 30 days.".utf8).write(to: before.appending(path: "a.md"))
+        #expect(try await Indexer(root: before).run(store: Store(for: before), rebuild: false).added == 1)
+
+        try FileManager.default.moveItem(at: before, to: after)
+        let report = try await Indexer(root: after).run(store: Store(for: after), rebuild: false)
+        #expect(report.unchanged == 1)
+        #expect(report.added == 0 && report.removed == 0 && report.chunks == 0)
+    }
+
     @Test("A file without text is skipped and not recorded")
     func emptyFileSkipped() async throws {
         try write("   \n", to: "empty.md")

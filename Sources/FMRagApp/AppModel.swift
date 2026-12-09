@@ -95,33 +95,6 @@ final class AppModel {
         }
     }
 
-    /// Removes the index of every folder indexed so far, including the open one, and closes it.
-    ///
-    /// The open folder's store is released first, so its database isn't in use while it is
-    /// deleted. The folder isn't reopened at the next launch.
-    func removeAllIndexes() async {
-        guard !isIndexing, !isAnswering else { return }
-        folder = nil
-        retriever = nil
-        answer = ""
-        sources = []
-        search = nil
-        error = nil
-        UserDefaults.standard.removeObject(forKey: Self.folderKey)
-        isIndexing = true
-        status = "Removing all indexes …"
-        defer { isIndexing = false }
-
-        do {
-            let removed = try await Indexer.removeAllIndexes()
-            status = removed.isEmpty ? "No indexed folders found. Choose a folder of documents to begin."
-                : "Removed the index of \(removed.count) folder(s). Choose a folder of documents to begin."
-        } catch {
-            self.error = error.localizedDescription
-            status = "Not every index could be removed."
-        }
-    }
-
     /// Answers ``question`` with the selected model.
     ///
     /// Checks the model's availability, retrieves ``Answerer/Backend/defaultTopK``

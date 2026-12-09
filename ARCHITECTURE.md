@@ -14,7 +14,7 @@ fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple s
 | Text extraction | PDFKit, AppKit (`NSAttributedString`), Foundation | `Extractor` |
 | Passage splitting | NaturalLanguage (`NLTokenizer`: paragraphs, sentences, words) | `Chunker` |
 | Index sync (changed files only) | Foundation | `Indexer` |
-| Indexed files, passage text, full-text search and ranking | SQLite (`libsqlite3`, FTS5 with BM25), CryptoKit (path hash) | `Store`, `SQLiteDatabase` |
+| Indexed files, passage text, full-text search and ranking | SQLite (`libsqlite3`, FTS5 with BM25) | `Store`, `SQLiteDatabase` |
 | Query understanding | NaturalLanguage (`NLTagger` lexical classes) | `Retriever` |
 | Generation | FoundationModels (`LanguageModelSession` with `SystemLanguageModel` or `PrivateCloudComputeLanguageModel`) | `Answerer` |
 
@@ -30,7 +30,7 @@ The package has three targets. All of the pipeline above lives in the library; t
 
 `FMRagCore` never prints answers and knows nothing about the command line: `Answerer.answer` returns the passages it used and an `AsyncThrowingStream` of the text, and each front end shows it its own way. The core's public API is what the front ends need: `Store`, `Indexer`, `Retriever`, `Answerer` and `FMRagError`. `FileWalker`, `Extractor`, `Chunker` and `SQLiteDatabase` stay internal, and the tests reach them with `@testable import FMRagCore`.
 
-Both executables use the same store directory, `~/Library/Application Support/fm-rag`, so a folder indexed by one is up to date for the other.
+Both executables open the same store, in the folder's `.fm-rag/`, so a folder indexed by one is up to date for the other.
 
 Data flow of one run:
 
@@ -99,7 +99,7 @@ Until December 2026 a per-folder Core Spotlight index (`CSSearchableIndex(name:)
 - Spotlight could drop a named index on its own; the indexer had to detect that and write every passage again.
 - The ranking couldn't be inspected, tuned or tested.
 
-FTS5 is part of the system `libsqlite3`, so the change adds no dependency. Spotlight items written by earlier versions are not removed by the current one: run `--remove-all` with an earlier build to clear them, or leave them.
+FTS5 is part of the system `libsqlite3`, so the change adds no dependency. Spotlight items written by earlier versions are not removed by the current one.
 
 ### Fitting the context window
 
@@ -192,11 +192,11 @@ An executable built by SwiftPM has no bundle identifier. `Package.swift` passes 
 
 ### One index per folder
 
-`Store.id(for:)` is the first 8 bytes of the SHA-256 of the folder's standardised absolute path, as 16 hex characters. It names the store database, `~/Library/Application Support/fm-rag/<id>.sqlite`. Separate folders never see each other's passages, and `--rebuild` on one folder leaves the others alone.
+The store lives in the folder it describes: `<folder>/.fm-rag/index.sqlite` (`Store.location(for:)`). Every path in it is relative to the folder and nothing records the folder's absolute path, so the index stays valid when the folder is moved, renamed, copied or opened through a symlink. Separate folders never see each other's passages, and `--rebuild` on one folder leaves the others alone.
 
-The database doesn't record its folder; the file name is the only link. Two folders would share a database only if their 64-bit hashes collided. By the birthday bound the chance is about n² / 2⁶⁵ for n folders, about 3 × 10⁻¹² for 10,000, so it isn't checked.
+Opening a store creates `.fm-rag/` with a `.gitignore` containing `*`, so the index never shows up in git. `FileWalker` skips `.fm-rag`. fm-rag needs write access to the folder: if `.fm-rag` can't be created, `Store(for:)` throws an `FMRagError`; there is no fallback location.
 
-`--remove-all` (and **Remove All Indexes** in the app) calls `Indexer.removeAllIndexes()`. It lists the `<id>.sqlite` files with `Store.storeIDs()` and deletes each database with its `-wal` and `-shm` files (`Store.deleteDatabase(id:)`), without opening them, so a damaged database is removed too. With `--verbose` the CLI prints the file names; the hash can't be turned back into a folder path.
+Earlier versions kept the stores in `~/Library/Application Support/fm-rag/<hash>.sqlite`, named after a hash of the folder's path, so moving a folder lost its index. With the store in the folder there is no central list of indexes, so `--remove-all` was dropped: deleting `.fm-rag` removes a folder's index.
 
 ## Data formats
 
@@ -222,7 +222,7 @@ TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- FTS5 'delete' with
 - A passage is identified by `(path, ordinal)`, which is unique; the constraint's index also reads a file's passages in order. `id` is a number SQLite assigns on insert. It is only the link to the full-text index, valid within one database, and a file indexed again gets new numbers. `Retriever.Hit.id` carries it, but the front ends show path and part.
 - `chunks_fts` is an external-content FTS5 table: it stores only the word index and reads the text from `chunks`, so the text is stored once. FTS5 refers to rows by integer rowid, so `chunks.id` is an explicit `INTEGER PRIMARY KEY`; an implicit rowid could be renumbered by `VACUUM`, an explicit one never is. On the 5,301 passages of `test1/bible.pdf` the database is 8.6 MB, against 16.7 MB with a copied text and a text passage ID.
 - Because the index doesn't hold the text, `chunks` must only change through its triggers: the delete trigger passes the old text to FTS5's `'delete'` command so it can remove the right words. `INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')` verifies the index against `chunks`; a test runs it.
-- Databases from earlier development versions (a text passage ID, or a full-text table with its own copy of the text) are not migrated. Remove them with `fm-rag --remove-all` and index again.
+- Databases from earlier development versions (a text passage ID, or a full-text table with its own copy of the text) are not migrated. Delete the folder's `.fm-rag` and index again.
 - Nothing is loaded up front. Opening a store reads no passages; a question reads only the top-k passages the search returns. Memory use doesn't grow with the folder.
 - The database runs in WAL mode with `synchronous = NORMAL`; `-wal` and `-shm` files sit next to it.
 - Earlier versions kept a JSON file (`<id>.json`). It isn't read or migrated; each folder is indexed again once, and the old file can be deleted.
@@ -233,7 +233,7 @@ TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- FTS5 'delete' with
 
 | `Store` method | SQL | Called by |
 |---|---|---|
-| `init(for:in:)` | `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`, FTS5 table, triggers) | `FMRag.run` |
+| `init(for:)` | creates `.fm-rag` if needed, then `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`, FTS5 table, triggers) | `FMRag.run` |
 | `fileEntry(for:)` | `SELECT modified, size FROM files WHERE path = ?` | `Indexer` |
 | `filePaths()` | `SELECT path FROM files ORDER BY path` | `Indexer` (removed files) |
 | `replaceFile(_:modified:size:passages:)` | one transaction: delete the file row, insert it again, insert each passage text with its position as `ordinal` | `Indexer` |
@@ -242,8 +242,6 @@ TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- FTS5 'delete' with
 | `search(_:limit:)` | FTS5 `MATCH ?` on `chunks_fts`, `ORDER BY rank` (BM25), joined to `chunks` | `Retriever` |
 | `chunks(of:)` | `SELECT ordinal, text FROM chunks WHERE path = ? ORDER BY ordinal` | tests |
 | `fileCount`, `chunkCount` | `SELECT COUNT(*)` | `FMRag` (summary line) |
-| `storeIDs(in:)` (static) | none; lists the `<id>.sqlite` files | `Indexer.removeAllIndexes` |
-| `deleteDatabase(id:in:)` (static) | none; deletes the database file and its `-wal` and `-shm` files | `Indexer.removeAllIndexes` |
 
 All values are bound, never pasted into the SQL (the FTS5 match expression too), so file names and passage text can contain any character. A `Store` is used by one task at a time (indexing, then questions); the connection is opened with `SQLITE_OPEN_FULLMUTEX` as a safety net.
 
@@ -262,7 +260,8 @@ SQLite is slightly larger on disk (the index on `path`), but startup cost and me
 
 | Situation | Behaviour |
 |---|---|
-| Bad arguments, missing or nonexistent folder, `--top-k` < 1, `--remove-all` with a folder or other options | ArgumentParser prints `Error: …` and the usage line, exit code 64 |
+| Bad arguments, missing or nonexistent folder, `--top-k` < 1 | ArgumentParser prints `Error: …` and the usage line, exit code 64 |
+| Folder not writable (`.fm-rag` can't be created) | `FMRagError` naming the folder, exit code 1 |
 | No readable documents | `FMRagError`, printed as `Error: …`, exit code 1 |
 | Model unavailable | `FMRagError`, exit code 1 before indexing, unless `--index-only` |
 | A file can't be read or has no text | Counted as unreadable, skipped, indexing continues |
@@ -272,7 +271,7 @@ SQLite is slightly larger on disk (the index on `path`), but startup cost and me
 
 ## Command-line interface
 
-`FMRag` is an `AsyncParsableCommand` from swift-argument-parser and the program's `@main` entry point. Its properties declare the interface (`@Argument directory`, `@Option question`, `@Option model`, `@Option topK`, `@Flag rebuild`, `indexOnly`, `removeAll`, `verbose`). The directory is optional only so that `--remove-all` can stand alone; `validate()` requires it otherwise, and their `help:` strings produce `--help`. Argument problems are reported from `validate()` as `ValidationError`, which ArgumentParser turns into exit code 64 with a usage line. Run-time problems are thrown from `run()`, usually as `FMRagError`, and exit with code 1.
+`FMRag` is an `AsyncParsableCommand` from swift-argument-parser and the program's `@main` entry point. Its properties declare the interface (`@Argument directory`, `@Option question`, `@Option model`, `@Option topK`, `@Flag rebuild`, `indexOnly`, `verbose`); their `help:` strings produce `--help`. `validate()` checks that the directory exists. Argument problems are reported from `validate()` as `ValidationError`, which ArgumentParser turns into exit code 64 with a usage line. Run-time problems are thrown from `run()`, usually as `FMRagError`, and exit with code 1.
 
 The directory argument is converted to a standardised file URL by a `transform` closure, which also expands `~`, so a path passed in quotes works the same as an unquoted one. `completion: .directory` makes generated shell completion scripts offer folder names.
 
@@ -294,4 +293,4 @@ The `FMRagCLI` target also uses `unsafeFlags` (see [Why the binary carries an In
 
 **Add an option.** Add an `@Option` or `@Flag` property to `FMRag` with a `help:` text, check it in `validate()` if needed, and update the README's options table.
 
-**Delete one folder's index.** `--remove-all` removes every folder. A `--forget <directory>` flag would do the same as `Indexer.removeAllIndexes` for one ID: `Store.deleteDatabase(id:)`.
+**Delete one folder's index.** Today the user deletes `.fm-rag`. A `--forget` flag could do it: delete `Store.location(for:)` and its `-wal` and `-shm` files with no store open.

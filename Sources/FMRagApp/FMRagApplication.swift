@@ -5,9 +5,8 @@ import SwiftUI
 ///
 /// ## Overview
 ///
-/// It uses the same ``FMRagCore`` pipeline as the `fm-rag` command and the same per-folder
-/// stores in `Store.defaultDirectory`, so a folder indexed by one is up to date for the
-/// other.
+/// It uses the same ``FMRagCore`` pipeline as the `fm-rag` command and the same store, in
+/// the folder's `.fm-rag`, so a folder indexed by one is up to date for the other.
 @main
 struct FMRagApplication: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate

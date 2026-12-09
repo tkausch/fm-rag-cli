@@ -67,7 +67,6 @@ fm-rag ~/Documents/handbook                       # ask interactively (empty lin
 fm-rag ~/Documents/handbook -q "Who approves travel expenses?"
 fm-rag ~/Documents/handbook --index-only          # only update the index
 fm-rag ~/Documents/handbook -v -q "…"             # also show indexed files and citation count
-fm-rag --remove-all                               # remove the index of every folder
 ```
 
 | Option | Description |
@@ -77,7 +76,6 @@ fm-rag --remove-all                               # remove the index of every fo
 | `-k`, `--top-k <n>` | Most passages per question (default 6 on-device, 15 private-cloud) |
 | `--rebuild` | Rebuild the folder's index from scratch |
 | `--index-only` | Update the index, then exit |
-| `--remove-all` | Remove the index of every indexed folder, then exit; takes no folder |
 | `-v`, `--verbose` | Show indexed files and how many passages the answer cited |
 
 Answers go to stdout, progress and errors to stderr. Exit codes: `0` success, `1` runtime error, `64` usage error.
@@ -86,7 +84,9 @@ Answers go to stdout, progress and errors to stderr. Exit codes: `0` success, `1
 
 ## Data
 
-Your documents are never modified. Per folder, fm-rag keeps one SQLite database, with the passages and their full-text index, at `~/Library/Application Support/fm-rag/<hash>.sqlite`. To start over, run with `--rebuild`. To remove every index, run `fm-rag --remove-all` or use **Remove All Indexes** in the app. Versions before December 2026 also wrote passages to Core Spotlight; the current version doesn't remove those entries.
+Your documents are never modified; fm-rag only adds a hidden `.fm-rag/` folder to the folder you ask about. It holds the folder's index: one SQLite database with the passages and their full-text index. The index moves with the folder, so moving or renaming the folder doesn't trigger a reindex. `.fm-rag/` contains a `.gitignore`, so git ignores it. fm-rag needs write access to the folder; in a read-only folder it stops with an error.
+
+To start over, run with `--rebuild`. To remove a folder's index, delete its `.fm-rag` folder. Earlier versions kept indexes in `~/Library/Application Support/fm-rag`; you can delete that folder. Versions before December 2026 also wrote passages to Core Spotlight; the current version doesn't remove those entries.
 
 ## Development
 

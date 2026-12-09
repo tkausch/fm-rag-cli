@@ -13,7 +13,6 @@ import SwiftUI
 struct ContentView: View {
     @State private var model = AppModel()
     @State private var choosingFolder = false
-    @State private var confirmingRemoveAll = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -54,13 +53,6 @@ struct ContentView: View {
         .padding()
         .frame(minWidth: 600, minHeight: 440)
         .toolbar { toolbar }
-        .confirmationDialog("Remove the index of every folder?", isPresented: $confirmingRemoveAll) {
-            Button("Remove All Indexes", role: .destructive) {
-                Task { await model.removeAllIndexes() }
-            }
-        } message: {
-            Text("The stored passages of every indexed folder are deleted. Your documents are not touched; a folder is indexed again when you open it.")
-        }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 Task { await model.open(url) }
@@ -126,7 +118,7 @@ struct ContentView: View {
         }
     }
 
-    /// Model picker, Rebuild Index, Remove All Indexes and Choose Folder.
+    /// Model picker, Rebuild Index and Choose Folder.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem {
@@ -146,11 +138,6 @@ struct ContentView: View {
             }
             .disabled(model.folder == nil || model.isIndexing || model.isAnswering)
             .help("Index every file in the folder again")
-        }
-        ToolbarItem {
-            Button("Remove All Indexes", systemImage: "trash") { confirmingRemoveAll = true }
-                .disabled(model.isIndexing || model.isAnswering)
-                .help("Remove the index of every folder indexed so far")
         }
         ToolbarItem {
             Button("Choose Folder…", systemImage: "folder.badge.plus") { choosingFolder = true }

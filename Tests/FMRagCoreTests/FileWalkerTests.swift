@@ -52,6 +52,13 @@ final class FileWalkerTests {
         #expect(relativePaths() == ["letter.docx", "notes.md", "report.pdf"])
     }
 
+    @Test("fm-rag's own index folder is never listed")
+    func skipsIndexFolder() throws {
+        try create("notes.md", ".fm-rag/index.txt", "sub/.fm-rag/old.md")
+        _ = try Store(for: root)
+        #expect(relativePaths() == ["notes.md"])
+    }
+
     @Test("Files in subfolders are listed with their path relative to the root")
     func nestedFolders() throws {
         try create("top.md", "a/one.md", "a/b/c/deep.txt")

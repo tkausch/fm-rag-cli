@@ -17,9 +17,11 @@ struct FileWalker {
     /// The folder to list; may be a symlink.
     let root: URL
 
-    /// Folder names that are never entered: build output, dependencies and version control.
-    /// They hold generated or third-party files, not the user's documents.
+    /// Folder names that are never entered: fm-rag's own index, build output, dependencies and
+    /// version control. They hold generated or third-party files, not the user's documents.
+    /// `.fm-rag` is hidden and skipped anyway; it is listed so the rule doesn't depend on that.
     private static let skippedDirectories: Set<String> = [
+        Store.directoryName,
         "node_modules", ".build", "build", "DerivedData", "Pods", ".git", ".svn", "venv", ".venv", "__pycache__",
     ]
 

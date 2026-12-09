@@ -50,6 +50,7 @@ img/                         SVG banner and diagrams
 - Retrieval is a fixed pipeline. Do **not** introduce `SpotlightSearchTool` or other model-driven search; widen recall through `Retriever.keywords(in:)` instead.
 - Retrieval is one FTS5 search in `Store.search(_:limit:)`: keywords joined with `OR`, ordered by BM25, and the retriever keeps that order. Spotlight was removed on purpose ([ARCHITECTURE.md, "Why Spotlight was removed"](ARCHITECTURE.md#why-spotlight-was-removed)); don't bring it back. A second search path, such as vector search, needs a decision about how its order is merged with BM25.
 - One `LanguageModelSession` per question.
+- The store lives in the indexed folder, `<folder>/.fm-rag/index.sqlite`, with paths relative to the folder, so the index survives moving the folder. Don't record absolute paths in it, and don't add a central store directory or a fallback location.
 - Every `[n]` citation must match a printed source: `Answerer.answer` returns exactly the passages that reached the prompt.
 - No new package dependencies. SQLite is accessed through `SQLiteDatabase` over the system `libsqlite3`.
 
@@ -73,7 +74,7 @@ img/                         SVG banner and diagrams
 
 **Tests.**
 
-- Use Swift Testing, not XCTest. Tests that touch disk create a fresh temporary directory and remove it; never write to `~/Library/Application Support/fm-rag`.
+- Use Swift Testing, not XCTest. Tests that touch disk create a fresh temporary folder and remove it; an on-disk store lives in that folder's `.fm-rag`. Never write to a real documents folder (`sample/` included).
 - The language model isn't unit-tested (system service). `Chunker`, `Extractor`, `FileWalker`, `Store` (including `search(_:limit:)`), `SQLiteDatabase` and `Retriever` have tests; new logic there should come with tests.
 
 ## Common changes

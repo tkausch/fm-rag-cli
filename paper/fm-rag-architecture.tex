@@ -120,7 +120,7 @@ from them.
   \node[idx] (ex)  at (0,-1.7) {\textbf{Extractor}\\\footnotesize PDF, Word, RTF, HTML, text};
   \node[idx] (ch)  at (0,-3.4) {\textbf{Chunker}\\\footnotesize Passages of about 1500 characters};
   \node[idx] (sxi) at (0,-5.1) {\textbf{Indexer}\\\footnotesize Changed files only};
-  \node[sto] (sto) at (5.2,-3.4) {\textbf{Store} (\code{<id>.sqlite})\\\footnotesize Passages + FTS5 index};
+  \node[sto] (sto) at (5.2,-3.4) {\textbf{Store} (\code{.fm-rag/index.sqlite})\\\footnotesize Passages + FTS5 index};
   \node[ask] (ret) at (10.4,0)    {\textbf{Retriever}\\\footnotesize Keywords, FTS5 search, BM25};
   \node[ask] (ans) at (10.4,-1.7) {\textbf{Answerer}\\\footnotesize Fit passages, prompt};
   \node[ask] (lms) at (10.4,-3.4) {\textbf{LanguageModelSession}\\\footnotesize Streams the answer};
@@ -157,7 +157,7 @@ front ends over it and share the same store directory. Only \code{Store}, \code{
 \code{Extractor}        & Read the text of each format                  & PDFKit, AppKit \\
 \code{Chunker}          & Split text into overlapping passages          & NaturalLanguage \\
 \code{Indexer}          & Sync the store with the folder                & Foundation \\
-\code{Store}            & Files, passages, FTS5 search                  & SQLite, CryptoKit \\
+\code{Store}            & Files, passages, FTS5 search                  & SQLite \\
 \code{SQLiteDatabase}   & Thin wrapper around the SQLite C API          & SQLite3 \\
 \code{Retriever}        & Question keywords, store search               & NaturalLanguage \\
 \code{Answerer}         & Model choice, context budget, prompt, answer  & FoundationModels \\
@@ -192,17 +192,16 @@ last 150 characters, so a sentence on a boundary is complete in at least one pas
 whose modification date and size are unchanged, and re-chunks the rest. Each file is replaced
 in its own transaction, so an interrupted run keeps every finished file and a failed write is
 retried on the next run. A tool that rewrites a file with the same date and size goes
-unnoticed; that is what \code{--rebuild} is for. \code{removeAllIndexes()}
-(\code{--remove-all}) deletes every store database without opening it.
+unnoticed; that is what \code{--rebuild} is for.
 
 % =====================================================================
 \section{Store}
 \label{sec:store}
 
-One SQLite database per folder at
-\code{\textasciitilde/Library/Application Support/fm-rag/<id>.sqlite}, where \code{<id>} is
-the first 16 hex digits of the SHA-256 of the folder's path. A moved folder therefore gets a
-new index. The store lives outside the folder, so fm-rag never changes the documents.
+One SQLite database per folder, inside it at \code{<folder>/.fm-rag/index.sqlite}. Every
+path in it is relative to the folder, so the index stays valid when the folder is moved or
+renamed. \code{.fm-rag} holds a \code{.gitignore} with \code{*}, and the \code{FileWalker}
+skips it. fm-rag needs write access to the folder; without it, opening the store fails.
 
 \begin{lstlisting}[language={}]
 files  (path TEXT PRIMARY KEY, modified REAL, size INTEGER)
@@ -326,8 +325,9 @@ the Private Cloud Compute entitlement has only been tested with it.
   \item \textbf{One session per question.} The passages fill most of the context window; the
         price is that follow-up questions don't know earlier ones.
   \item \textbf{Core library, two front ends.} A feature both need belongs in the core.
-  \item \textbf{One store per folder, outside the folder.} Folders don't interfere,
-        \code{--rebuild} affects one folder, and read-only folders work.
+  \item \textbf{One store per folder, inside the folder.} Folders don't interfere,
+        \code{--rebuild} affects one folder, and the index moves with the folder. The price:
+        read-only folders can't be indexed, and there is no central list of indexes.
 \end{itemize}
 
 % =====================================================================
