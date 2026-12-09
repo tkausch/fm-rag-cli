@@ -2,6 +2,12 @@
 
 # fm-rag
 
+[![CI](https://github.com/tkausch/fm-rag-cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tkausch/fm-rag-cli/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/tag/tkausch/fm-rag-cli?label=release)](https://github.com/tkausch/fm-rag-cli/tags)
+![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
+![macOS 27+](https://img.shields.io/badge/macOS-27%2B-000000?logo=apple&logoColor=white)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
 Building a RAG (retrieval-augmented generation) setup usually means uploading your documents to a cloud service, creating embeddings there and paying for a subscription or API usage. fm-rag makes that step unnecessary: start `fm-rag`, give it the path to your project documentation, and ask.

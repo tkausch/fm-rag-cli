@@ -40,6 +40,7 @@ sample/Bible.pdf             real document for BibleTests (indexer and retriever
 ARCHITECTURE.md              how and why fm-rag is built this way
 paper/                       LaTeX architecture paper + PDF
 img/                         SVG banner and diagrams
+.github/workflows/ci.yml     CI: swift build + swift test on the xcode-27 runner (macOS 27)
 ```
 
 ## Rules
