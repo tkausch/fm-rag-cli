@@ -15,7 +15,9 @@ import Foundation
 ///    store's record. If both match, the file is left alone.
 /// 4. **Re-index.** Otherwise extract the text, split it with ``Chunker`` and replace the
 ///    file's record and passages in the store in one transaction. Files with no
-///    extractable text are counted as skipped.
+///    extractable text are counted as skipped and not recorded, so the next run tries them
+///    again. If such a file was indexed before (say, a text PDF replaced by a scan), its old
+///    passages are removed, so they can't be cited any more.
 ///
 /// With `rebuild: true` the store is emptied first, so every file is treated as new.
 ///
@@ -65,6 +67,7 @@ public struct Indexer: Sendable {
     /// - `removed`: files that disappeared from disk; their passages were deleted.
     /// - `unchanged`: files skipped because date and size matched the store.
     /// - `skipped`: files of a supported type that yielded no text (for example scanned PDFs).
+    ///   A skipped file that was indexed before loses its old passages.
     /// - `chunks`: passages written in this run, not the total in the store.
     public struct Report: Sendable {
         public var added = 0, updated = 0, removed = 0, unchanged = 0, skipped = 0, chunks = 0
@@ -105,6 +108,8 @@ public struct Indexer: Sendable {
             }
 
             guard let text = Extractor.extract(file.url) else {
+                // An indexed file that lost its text must not keep its old passages.
+                if previous != nil { try store.removeFile(file.relative) }
                 report.skipped += 1
                 continue
             }
