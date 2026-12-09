@@ -93,7 +93,7 @@ swift test
 
 The package has three targets: `FMRagCore` (the library: indexing, store, retrieval, answering), `FMRagCLI` (the `fm-rag` command) and `FMRagApp` (the SwiftUI app). `swift build --product fm-rag` builds only the command and works with the Command Line Tools alone.
 
-The architecture is described in [Architecture.md](Architecture.md), and at more length in [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf) (source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
+The architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md), and at more length in [paper/fm-rag-architecture.pdf](paper/fm-rag-architecture.pdf) (source: [paper/fm-rag-architecture.tex](paper/fm-rag-architecture.tex)).
 
 ## Author and license
 

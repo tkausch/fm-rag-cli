@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how fm-rag is built and why. It is meant for anyone changing the code. For usage, see the [README](README.md). A longer version with diagrams is [fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf).
+This document explains how fm-rag is built and why. It is meant for anyone changing the code. For usage, see the [README](README.md). A longer version with diagrams is [fm-rag-architecture.pdf](paper/fm-rag-architecture.pdf).
 
 ## Overview
 
