@@ -169,7 +169,7 @@ The fixed pipeline controls exactly what the model sees. To widen recall, extend
 
 ### Passage size
 
-`Chunker` aims for passages of about 1,000 characters, roughly 250–350 tokens, with about 150 characters of overlap:
+`Chunker` aims for passages of about 1,500 characters, roughly 375–525 tokens, with about 150 characters of overlap:
 
 All boundaries come from `NLTokenizer`, so passages start and end on a paragraph, sentence or word in any supported language:
 
@@ -177,7 +177,7 @@ All boundaries come from `NLTokenizer`, so passages start and end on a paragraph
 2. Pack units into passages until the next unit would exceed the target. A passage is the original text it covers, trimmed.
 3. Start the next passage at the first sentence that begins in the last ~150 characters of the previous one. If no sentence starts there, start at the first word there.
 
-At this size, about 6–10 passages fit the context window. That balances precision, since small passages are focused, against coherence, since each passage still reads as complete text.
+At this size, about 4–7 passages fit the context window. That balances precision, since small passages are focused, against coherence, since each passage still reads as complete text.
 
 ### Why the binary carries an Info.plist
 

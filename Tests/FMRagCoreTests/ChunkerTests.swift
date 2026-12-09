@@ -42,7 +42,7 @@ struct ChunkerTests {
 
     @Test("Text of exactly the target size is one passage")
     func exactlyTargetSize() {
-        let text = String(repeating: "a", count: 1000)
+        let text = String(repeating: "a", count: chunker.targetSize)
         #expect(chunker.chunk(text) == [text])
     }
 
@@ -161,9 +161,9 @@ struct ChunkerTests {
 
     @Test("A single over-long token is cut hard at the target size")
     func hardCut() {
-        let blob = String(repeating: "x", count: 2500)
+        let blob = String(repeating: "x", count: 3500)
         let chunks = chunker.chunk(blob)
-        #expect(chunks.map(\.count) == [1000, 1000, 500])
+        #expect(chunks.map(\.count) == [1500, 1500, 500])
         #expect(chunks.joined() == blob)
     }
 

@@ -54,8 +54,8 @@ import NaturalLanguage
 ///
 /// ## Sizing
 ///
-/// The defaults (1,000 characters, 150 overlap) are about 250–350 tokens per passage, so
-/// 6–10 passages fit into the on-device model's context next to the instructions and the
+/// The defaults (1,500 characters, 150 overlap) are about 375–525 tokens per passage, so
+/// 4–7 passages fit into the on-device model's context next to the instructions and the
 /// answer. Smaller passages are more precise but lose surrounding context; larger ones crowd
 /// out other sources. Changing either value only affects files indexed afterwards; run the
 /// tool with `--rebuild` to re-split existing documents.
@@ -81,7 +81,7 @@ import NaturalLanguage
 ///   supplies the text.
 struct Chunker {
     /// The size a passage aims for, in characters (`Character`, not bytes or tokens).
-    var targetSize = 1000
+    var targetSize = 1500
 
     /// How many characters at the end of a passage may be repeated at the start of the next.
     /// The actual overlap is shorter, because it starts on a sentence or word.
