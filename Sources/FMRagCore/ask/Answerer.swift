@@ -72,8 +72,9 @@ public struct Answerer: Sendable {
         /// The question and the retrieved passages are sent to Apple's servers.
         case privateCloud = "private-cloud"
 
-        /// Passages to retrieve when `--top-k` is not given. The cloud model's larger context
-        /// window has room for more sources.
+        /// Passages to retrieve when the user doesn't choose a number: 6 on-device, 15 on
+        /// Private Cloud Compute, whose larger context window has room for more sources.
+        /// ``Answerer`` still drops any that don't fit into the prompt.
         public var defaultTopK: Int { self == .onDevice ? 6 : 15 }
     }
 
@@ -99,8 +100,13 @@ public struct Answerer: Sendable {
         Answer in the language of the question. Be concise.
         """
 
-    /// Throws a readable ``FMRagError`` if the selected model can't be used right now:
-    /// unavailable on this Mac or, for Private Cloud Compute, over its usage quota.
+    /// Checks that the selected model can be used right now.
+    ///
+    /// For Private Cloud Compute, also logs a note on stderr when the usage quota is close
+    /// to its limit.
+    ///
+    /// - Throws: ``FMRagError`` if the model is unavailable on this Mac or, for Private
+    ///   Cloud Compute, its usage quota is used up.
     public func checkAvailability() throws {
         switch backend {
         case .onDevice:
@@ -183,7 +189,13 @@ public struct Answerer: Sendable {
     /// Fits `hits` into the prompt and starts generating the answer.
     ///
     /// Nothing is generated until ``Answer/text`` is iterated; ending the iteration early
-    /// cancels generation.
+    /// cancels generation. Each call uses a new `LanguageModelSession`.
+    ///
+    /// - Parameters:
+    ///   - question: The question as the user typed it.
+    ///   - hits: Passages from ``Retriever``, best first.
+    /// - Returns: The passages that fit into the prompt, as ``Answer/sources``, and the
+    ///   answer stream.
     public func answer(_ question: String, hits: [Retriever.Hit]) async -> Answer {
         let used = await fit(hits, question: question)
         let prompt = Self.prompt(question, passages: used)
@@ -206,6 +218,7 @@ public struct Answerer: Sendable {
         return Answer(sources: used, text: text)
     }
 
+    /// A new session with ``instructions`` on the selected model.
     private func makeSession() -> LanguageModelSession {
         if let cloud {
             return LanguageModelSession(model: cloud, instructions: Self.instructions)
@@ -274,12 +287,20 @@ public struct Answerer: Sendable {
         }
     }
 
+    /// The message for a used-up Private Cloud Compute quota, with the reset time if known.
     private static func quotaReachedMessage(resetDate: Date?) -> String {
         let reset = resetDate.map { " It resets \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
         return "The Private Cloud Compute usage limit is reached.\(reset) Use --model on-device to answer locally."
     }
 
-    /// Numbered passages with their file paths, followed by the question.
+    /// The prompt: the question, the numbered passages with their file paths, and the
+    /// question again.
+    ///
+    /// The question comes last as well so that it is close to where the model starts
+    /// writing, after a long context. Passage `[n]` is `passages[n - 1]`, which is how
+    /// ``Answer/cited(in:)`` maps citations back to sources.
+    ///
+    /// - Returns: The prompt text; the context reads `(none found)` when `passages` is empty.
     public static func prompt(_ question: String, passages: [Retriever.Hit]) -> String {
         let context = passages.enumerated().map { i, hit in
             "[\(i + 1)] (\(hit.chunk.path))\n\(hit.chunk.text)"

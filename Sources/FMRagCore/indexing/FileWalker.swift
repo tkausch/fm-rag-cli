@@ -2,6 +2,8 @@ import Foundation
 
 /// Lists the documents in a folder that fm-rag can read.
 ///
+/// ## Overview
+///
 /// ``files()`` returns every regular file under ``root`` that ``Extractor`` can read, with
 /// its path relative to ``root``. It skips hidden files and folders, package contents
 /// (`.app`, `.pages`, `.rtfd`, …) and the build and dependency folders in `skippedDirectories`.
@@ -15,16 +17,22 @@ struct FileWalker {
     /// The folder to list; may be a symlink.
     let root: URL
 
+    /// Folder names that are never entered: build output, dependencies and version control.
+    /// They hold generated or third-party files, not the user's documents.
     private static let skippedDirectories: Set<String> = [
         "node_modules", ".build", "build", "DerivedData", "Pods", ".git", ".svn", "venv", ".venv", "__pycache__",
     ]
 
+    /// Whether ``Extractor`` can read `url`, judged by its extension.
     private func canExtractText(_ url: URL) -> Bool {
         return Extractor.canExtract(url)
     }
     
     /// Every supported, non-hidden file under `root`, skipping packages and `skippedDirectories`,
     /// sorted by relative path so runs are deterministic.
+    ///
+    /// - Returns: Each file's URL and its path relative to ``root``; empty when the folder
+    ///   can't be read.
     func files() -> [(url: URL, relative: String)] {
         // The enumerator doesn't descend into a root that is itself a symlink, so resolve it.
         let base = root.resolvingSymlinksInPath()

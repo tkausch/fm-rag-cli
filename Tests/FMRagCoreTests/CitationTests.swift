@@ -5,7 +5,7 @@ import Testing
 @Suite("Citations")
 struct CitationTests {
     private func hit(_ n: Int) -> Retriever.Hit {
-        Retriever.Hit(id: "root:file\(n).md#0", chunk: Store.Chunk(path: "file\(n).md", ordinal: 0, text: "passage \(n)"))
+        Retriever.Hit(id: n, chunk: Store.Chunk(path: "file\(n).md", ordinal: 0, text: "passage \(n)"))
     }
 
     @Test("Single, adjacent and repeated citations are found once each, sorted")
@@ -44,7 +44,7 @@ struct CitationPlainTextTests {
     @Test("Line breaks and whitespace runs become single spaces")
     func collapse() {
         let chunk = Store.Chunk(path: "a.pdf", ordinal: 0, text: "  Unused days can be\ncarried   over\n\nuntil March 31.\n")
-        let citation = Answerer.Citation(number: 1, hit: Retriever.Hit(id: "x", chunk: chunk))
+        let citation = Answerer.Citation(number: 1, hit: Retriever.Hit(id: 1, chunk: chunk))
         #expect(citation.plainText == "Unused days can be carried over until March 31.")
     }
 }

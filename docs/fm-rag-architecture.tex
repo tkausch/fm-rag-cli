@@ -377,24 +377,23 @@ The \code{Store} is fm-rag's whole index. It is one SQLite database per folder a
   \item the \textbf{files} (table \code{files}): every indexed file with its modification
         date and size. The \code{Indexer} compares them with the disk to find new, changed
         and deleted files.
-  \item the \textbf{passages} (table \code{chunks}): the text of every passage under its
-        passage ID, with its file and position.
+  \item the \textbf{passages} (table \code{chunks}): the text of every passage with its file
+        and position.
   \item the \textbf{full-text index} (FTS5 table \code{chunks\_fts}) over the passage text,
         which the \code{Retriever} searches (Section~\ref{sec:search}).
 \end{itemize}
 
 \begin{lstlisting}[language={}]
-meta   (key TEXT PRIMARY KEY, value TEXT)          -- 'root' -> folder path
 files  (path TEXT PRIMARY KEY, modified REAL, size INTEGER)
-chunks (id TEXT PRIMARY KEY,                       -- 3fa1...:policies/vacation.md#0
+chunks (id INTEGER PRIMARY KEY,                   -- rowid of the full-text index
         path TEXT REFERENCES files(path) ON DELETE CASCADE,
         ordinal INTEGER, text TEXT,
-        length INTEGER)                            -- unused, kept for old databases
-INDEX chunks_by_path ON chunks(path, ordinal)
-chunks_fts USING fts5(id UNINDEXED, text,          -- full-text index over chunks
+        UNIQUE (path, ordinal))                    -- a passage is its file and position
+chunks_fts USING fts5(text, content = 'chunks',   -- index only, text read from chunks
+                      content_rowid = 'id',
                       tokenize = 'unicode61 remove_diacritics 2')
-TRIGGER chunks_fts_insert AFTER INSERT ON chunks   -- copies id and text
-TRIGGER chunks_fts_delete AFTER DELETE ON chunks   -- also fires on cascading deletes
+TRIGGER chunks_fts_insert AFTER INSERT ON chunks   -- indexes new.text under new.id
+TRIGGER chunks_fts_delete AFTER DELETE ON chunks   -- 'delete' with old.text; also on cascade
 \end{lstlisting}
 
 The schema is one constant, \code{Store.schema}, run each time a store is opened
@@ -418,16 +417,16 @@ character.
 \toprule
 \textbf{Method} & \textbf{SQL} & \textbf{Called by} \\
 \midrule
-\code{init(for:in:)}         & \code{Store.schema}, check \code{meta.root}, fill \code{chunks\_fts} once for older databases & front ends \\
-\code{fileEntry(for:)}       & \code{SELECT modified, size FROM files WHERE path = ?}, plus the file's chunk IDs & \code{Indexer} \\
+\code{init(for:in:)}         & \code{Store.schema} & front ends \\
+\code{fileEntry(for:)}       & \code{SELECT modified, size FROM files WHERE path = ?} & \code{Indexer} \\
 \code{filePaths()}           & \code{SELECT path FROM files ORDER BY path} & \code{Indexer} \\
-\code{replaceFile(\ldots)}   & one transaction: delete the file row, insert it again, insert each passage & \code{Indexer} \\
+\code{replaceFile(\ldots)}   & one transaction: delete the file row, insert it again, insert each passage text with its position as \code{ordinal} & \code{Indexer} \\
 \code{removeFile(\_:)}       & \code{DELETE FROM files WHERE path = ?}; passages follow by cascade & \code{Indexer} \\
 \code{removeAll()}           & \code{DELETE FROM chunks; DELETE FROM files} & \code{Indexer} (\code{--rebuild}) \\
 \code{search(\_:limit:)}     & FTS5 \code{MATCH ?} on \code{chunks\_fts}, \code{ORDER BY rank} (BM25), joined to \code{chunks} & \code{Retriever} \\
-\code{chunks(ids:)}          & \code{SELECT \ldots\ WHERE id IN (?, \ldots)} in batches of 500, in the order of the IDs & tests \\
+\code{chunks(of:)}           & \code{SELECT ordinal, text FROM chunks WHERE path = ? ORDER BY ordinal} & tests \\
 \code{fileCount}, \code{chunkCount} & \code{SELECT COUNT(*)} & front ends \\
-\code{indexedFolders(in:)}   & lists the \code{<id>.sqlite} files, reads each \code{meta.root} & \code{Indexer} \\
+\code{storeIDs(in:)}         & none; lists the \code{<id>.sqlite} files & \code{Indexer} \\
 \code{deleteDatabase(id:in:)} & none; deletes the database and its \code{-wal} and \code{-shm} files & \code{Indexer} \\
 \bottomrule
 \end{tabularx}
@@ -446,13 +445,17 @@ passage is parsed only once. \code{transaction} wraps a block in \code{BEGIN IMM
 so it adds no dependency.
 
 \paragraph{Identity.} \code{Store.id(for:)} turns the SHA-256 of the folder's standardised
-absolute path into a 16-character hex ID (CryptoKit). It names the database and prefixes
-every passage ID. If the folder moves, it gets a new ID and therefore a new index.
+absolute path into a 16-character hex ID (CryptoKit). It names the database. If the folder
+moves, it gets a new ID and therefore a new index.
 
 \paragraph{Robustness.} Each file is replaced in its own transaction. An interrupted run
 keeps every file it finished, and no file is ever recorded halfway. \code{modified} is an
-8-byte float and reads back as the identical \code{Date}. If the database records a
-different folder (a hash collision), it is emptied.
+8-byte float and reads back as the identical \code{Date}.
+
+\paragraph{No folder record.} The database doesn't record which folder it belongs to; only
+its file name, the 64-bit hash, links it to the folder. Two folders would share a database
+only if their hashes collided. By the birthday bound the chance is about $n^2/2^{65}$ for $n$
+folders, about $3\times10^{-12}$ for 10\,000, so it isn't checked.
 
 \paragraph{Why no longer JSON.} The first version kept the store as a JSON file that was read
 completely on every run and rewritten completely at the end. Measured with 20 passages of
@@ -479,13 +482,18 @@ Finding the passages for a question is one SQL query, \code{Store.search(\_:limi
 takes the question's keywords from the \code{Retriever} and returns up to \code{limit}
 passages, best first.
 
-\paragraph{The full-text index.} \code{chunks\_fts} is an FTS5 virtual table with two columns:
-\code{id}, stored but not indexed, and \code{text}, which is tokenized and indexed. The
+\paragraph{The full-text index.} \code{chunks\_fts} is an FTS5 virtual table over
+\code{chunks.text} in \emph{external-content} mode: it stores only the word index, and the
+text itself stays in \code{chunks}. Each index row's rowid is the passage's \code{chunks.id}.
+The
 tokenizer is \code{unicode61 remove\_diacritics 2}: words are split at Unicode word
 boundaries, case is ignored, and diacritics are removed, so \enquote{Büro} matches
-\enquote{buro}. There is no stemming. Two triggers on \code{chunks} insert and delete the
-matching \code{chunks\_fts} row, so every write to the passages, including the cascading
-delete when a file row goes, updates the index in the same transaction.
+\enquote{buro}. There is no stemming. Two triggers on \code{chunks} keep the index in step:
+the insert trigger indexes \code{new.text} under \code{new.id}, and the delete trigger
+passes \code{old.id} and \code{old.text} to FTS5's \code{'delete'} command, which needs the
+old text to know which words to remove. Every write to the passages, including the cascading
+delete when a file row goes, therefore updates the index in the same transaction, and
+\code{chunks} must never be changed without its triggers.
 
 \paragraph{The match expression.} \code{Store.matchExpression(for:)} turns the keywords into
 an FTS5 query: each keyword is put in double quotes, gets a \code{*} for a prefix match, and
@@ -511,14 +519,15 @@ pasted into the SQL:
 
 \begin{lstlisting}[language=SQL]
 SELECT c.id, c.path, c.ordinal, c.text
-FROM (SELECT id, rank FROM chunks_fts
+FROM (SELECT rowid, rank FROM chunks_fts
       WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) AS f
-JOIN chunks AS c ON c.id = f.id
+JOIN chunks AS c ON c.id = f.rowid
 ORDER BY f.rank
 \end{lstlisting}
 
 The inner query lets FTS5 find and rank the matches and cut them to the limit; only then
-are the few remaining rows joined to \code{chunks} for their path and position. The outer
+are the few remaining rows joined to \code{chunks} by \code{id} for their path, position
+and text. The outer
 \code{ORDER BY} keeps the ranking through the join.
 
 \paragraph{Ranking with BM25.} \code{rank} is FTS5's built-in \code{bm25()} function (Okapi
@@ -551,18 +560,20 @@ best passages are the first to reach the model.
 
 \paragraph{Ready at once.} The index is written in the same transaction as the passages, so a
 question right after indexing finds them. There is no background indexer that could lag
-behind or drop the index. A database created before \code{chunks\_fts} existed is filled
-once from \code{chunks} when it is opened; the meta key \code{fts} records that, and no file
-has to be read again.
+behind or drop the index. Databases from earlier development versions are not migrated;
+\code{--remove-all} deletes them and the next run indexes again.
 
 \paragraph{Example.} \enquote{Was geschah mit dem Turm zu Babel?} gives the keywords
 \code{turm} and \code{babel}; the query \code{"turm"* OR "babel"*} over the 5\,301 passages of
 a Bible PDF returns Genesis~11 first. With 10\,000 files the search takes about 0.03\,s.
 
-\paragraph{Cost.} \code{chunks\_fts} keeps its own copy of the passage text and ID, which
-roughly doubles the size of the database. An external-content FTS5 table would avoid the
-copy, but it is keyed on the rowid of \code{chunks}, which is implicit (the primary key is
-\code{id TEXT}) and may change on \code{VACUUM}.
+\paragraph{Text stored once.} An ordinary FTS5 table keeps its own copy of every passage's
+text, which roughly doubles the database. The external-content table avoids that copy. It
+refers to \code{chunks} by integer rowid, so \code{chunks.id} is an explicit \code{INTEGER
+PRIMARY KEY}: an implicit rowid may be renumbered by \code{VACUUM}, an explicit one never is.
+On the 5\,301 passages of the Bible PDF the database is 8.6\,MB, against 16.7\,MB with a copied
+text and a text passage ID. FTS5's \code{'integrity-check'} command verifies the
+index against \code{chunks}, and a test runs it.
 
 \paragraph{Why not Core Spotlight.} Until December 2026 a per-folder Core Spotlight index found
 the passages and the store only mapped its IDs to text. It was replaced because it often
@@ -601,7 +612,7 @@ brings the store, and with it the full-text index, up to date with the folder
   \node[decision, below=of rm] (d1) {Date and size\\unchanged?};
   \node[decision, below=0.6cm of d1] (d2) {Has\\text?};
   \node[idx, minimum width=5.2cm, below=0.6cm of d2] (re)
-       {\code{Chunker.chunk}\\\footnotesize passages with IDs};
+       {\code{Chunker.chunk}\\\footnotesize passage texts in order};
   \node[sto, minimum width=5.2cm, below=of re] (sv) {\code{Store.replaceFile}\\\footnotesize one transaction; triggers update \code{chunks\_fts}};
 
   \node[note, right=1.2cm of d1] (u) {\enquote{unchanged}: skip};
@@ -636,8 +647,10 @@ recorded.
 \enquote{Index ready in \ldots} on stderr.
 
 \paragraph{Removing every index.} \code{Indexer.removeAllIndexes()} (\code{--remove-all}, or
-\textbf{Remove All Indexes} in the app) lists the stores with \code{Store.indexedFolders()}
-and deletes each database with \code{Store.deleteDatabase(id:)}.
+\textbf{Remove All Indexes} in the app) lists the \code{<id>.sqlite} files with
+\code{Store.storeIDs()} and deletes each database with \code{Store.deleteDatabase(id:)},
+without opening it, so a damaged database is removed too. With \code{--verbose} the CLI prints
+the file names; a hash can't be turned back into a folder path.
 
 % ---------------------------------------------------------------------
 \subsection{Retriever: finding the best passages}
@@ -811,32 +824,37 @@ documents.
 \label{fig:question}
 \end{figure}
 
-\subsection{The passage ID as the link}
+\subsection{How a passage is identified}
 
-Every passage has the ID \code{<id>:<relative path>\#<n>}, for example
-\code{3fa1c0de\ldots:docs/setup.md\#2}. The \code{Indexer} assigns it when indexing, and it
-links three records (Figure~\ref{fig:id}):
+A passage is identified by its file and its position in the file, \code{(path, ordinal)},
+for example \code{docs/setup.md}, part~3 (ordinal~2). The pair is unique in \code{chunks}, and
+it is what the CLI and the app show as a source. Besides that, every passage has a numeric
+\code{id}, which SQLite assigns on insert (Figure~\ref{fig:id}):
 
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}
-  \node[io, minimum width=6.2cm, font=\small\ttfamily] (id) at (0,0) {3fa1c0de...:docs/setup.md\#2};
-  \node[sto, minimum width=4.6cm] (a) at (-5.0,-2.1) {\textbf{Table \code{chunks\_fts}}\\\footnotesize column \code{id} (not indexed)};
-  \node[sto, minimum width=4.6cm] (b) at (0,-2.1)    {\textbf{Table \code{chunks}}\\\footnotesize primary key \code{id}};
-  \node[sto, minimum width=4.6cm] (c) at (5.0,-2.1)  {\textbf{\code{FileEntry}}\\\footnotesize the file's \code{chunkIDs}};
-  \draw[arr] (id) -- (a); \draw[arr] (id) -- (b); \draw[arr] (id) -- (c);
+  \node[io, minimum width=5.6cm] (k) at (2.6,0) {\textbf{(path, ordinal)}\\\footnotesize \code{docs/setup.md}, 2};
+  \node[sto, minimum width=4.6cm] (b) at (2.6,-2.1) {\textbf{Table \code{chunks}}\\\footnotesize \code{UNIQUE (path, ordinal)}, \code{id}};
+  \node[sto, minimum width=4.6cm] (a) at (-3.6,-2.1) {\textbf{Table \code{chunks\_fts}}\\\footnotesize rowid = \code{chunks.id}};
+  \draw[arr] (k) -- (b);
+  \draw[arr] (b) -- node[below=3pt, note] {\code{id}} (a);
 \end{tikzpicture}
-\caption{One ID links the full-text index, the passage table and the file entry.}
+\caption{A passage is its file and position; the numeric \code{id} links it to the full-text
+index.}
 \label{fig:id}
 \end{figure}
 
 \begin{itemize}
-  \item The \textbf{search} finds IDs in \code{chunks\_fts} and joins them to \code{chunks}
-        for path and position.
-  \item The \textbf{triggers} copy the ID into \code{chunks\_fts} on insert and delete by it,
-        so the two tables never disagree.
-  \item \code{Store.fileEntry(for:)} returns a file's \code{chunkIDs} with its date and size.
-  \item Because the folder hash comes first, IDs are unique across folders.
+  \item The \textbf{search} finds rowids in \code{chunks\_fts} and joins them to
+        \code{chunks.id} for the path, position and text.
+  \item The \textbf{triggers} index and unindex each passage under its \code{id}, so the two
+        tables never disagree.
+  \item The \code{id} is valid only within one folder's database, and a file that is indexed
+        again gets new numbers. \code{Retriever.Hit} carries it, but nothing shows it.
+  \item An earlier version used a text ID, \code{<folder hash>:<path>\#<ordinal>}. It repeated
+        what the database name and the \code{path} and \code{ordinal} columns already say, and
+        FTS5 can't use a text key as its rowid.
 \end{itemize}
 
 \subsection{Privacy boundary}

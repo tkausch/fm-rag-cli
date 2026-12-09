@@ -7,6 +7,8 @@ func log(_ message: String) {
 
 /// An error meant for the person using fm-rag, in the command line or the app.
 ///
+/// ## Overview
+///
 /// Use it for problems the user can fix at run time: an unavailable model, no readable
 /// documents, a Private Cloud Compute quota. The CLI prints its ``description`` as
 /// `Error: <description>` and exits with status 1; the app shows it in its window.

@@ -6,11 +6,12 @@ import NaturalLanguage
 /// ## Overview
 ///
 /// `Retriever` is the "retrieval" step between indexing and answering. For each question,
-/// ``retrieve(_:topK:)`` takes the question's ``keywords(in:)`` and runs one full-text
-/// search over the store (``Store/search(_:limit:)``: SQLite FTS5, ranked by BM25). The
-/// keywords are joined with `OR`, so a word no passage contains doesn't hide the others,
-/// and BM25 ranks passages with more and rarer keywords first. ``Answerer`` fills the
-/// prompt in that order, so the best passages are the first to reach the model.
+/// ``retrieve(_:topK:)`` takes the question's ``keywords(in:)`` and runs one SQLite FTS5
+/// search over the store (``Store/search(_:limit:)``). The keywords are joined with `OR`,
+/// so a word no passage contains doesn't hide the others, and FTS5's built-in ranking
+/// (BM25) puts passages with more and rarer keywords first. The retriever keeps that
+/// order, and ``Answerer`` fills the prompt in it, so the best passages are the first to
+/// reach the model.
 ///
 /// ## Limitations
 ///
@@ -25,10 +26,11 @@ import NaturalLanguage
 /// let retriever = Retriever(store: store)
 /// let (hits, keywords) = await retriever.retrieve("How long are backups kept?", topK: 6)
 /// // keywords: ["backups"]
-/// // hits:     [Hit(id: "…:ops/backups.md#0", …), …]   best first
+/// // hits:     [Hit(id: 17, chunk: Chunk(path: "ops/backups.md", ordinal: 0, …)), …]   best first
 /// ```
 ///
-/// - Note: A store error is treated like finding nothing.
+/// - Note: A store error is treated like finding nothing: the model then gets no passages
+///   and says the documents don't cover the question.
 /// - SeeAlso: ``Answerer``, which turns the hits into an answer.
 public struct Retriever: Sendable {
     /// The folder's store, which holds and searches the passages.
@@ -39,8 +41,21 @@ public struct Retriever: Sendable {
         self.store = store
     }
 
-    /// One retrieved passage: its passage ID and the passage itself.
-    public struct Hit: Sendable { public let id: String; public let chunk: Store.Chunk }
+    /// One retrieved passage: its row ID in the store and the passage itself.
+    ///
+    /// The ID is only valid within the folder's store and changes when its file is indexed
+    /// again; front ends identify a source by its path and ordinal.
+    public struct Hit: Sendable {
+        /// The passage's row ID in the store (`chunks.id`).
+        public let id: Int
+        /// The passage, with its file path and position.
+        public let chunk: Store.Chunk
+        /// Creates a hit; ``retrieve(_:topK:)`` makes them from search results.
+        public init(id: Int, chunk: Store.Chunk) {
+            self.id = id
+            self.chunk = chunk
+        }
+    }
 
     /// Most keywords sent to one search; the rest of a long question adds noise, not recall.
     static let maxKeywords = 8
@@ -49,6 +64,13 @@ public struct Retriever: Sendable {
     ///
     /// Searches the store for the first ``maxKeywords`` keywords. The function is `async`
     /// so front ends call it off the main actor; the search itself is synchronous SQLite.
+    ///
+    /// - Parameters:
+    ///   - question: The question as the user typed it.
+    ///   - topK: Most passages to return.
+    /// - Returns: The passages in FTS5 rank order, best first, and the keywords searched
+    ///   for. No passages when the question has no keywords, nothing matches, or the
+    ///   store can't be read.
     public func retrieve(_ question: String, topK: Int) async -> (hits: [Hit], keywords: [String]) {
         let keywords = Array(Self.keywords(in: question).prefix(Self.maxKeywords))
         let found = (try? store.search(keywords, limit: topK)) ?? []
@@ -62,8 +84,11 @@ public struct Retriever: Sendable {
     /// words when `NLTagger` finds no noun.
     ///
     /// Verbs are left out: they rarely appear in the answering passage in the same form, and
-    /// a rare verb would get a high BM25 weight and pull in unrelated passages ("Was geschah
-    /// mit dem Turm zu Babel?" → `turm`, `babel`, not `geschah`).
+    /// a rare verb would weigh heavily in FTS5's ranking and pull in unrelated passages
+    /// ("Was geschah mit dem Turm zu Babel?" → `turm`, `babel`, not `geschah`). Words shorter
+    /// than three characters are dropped too.
+    ///
+    /// - Returns: The keywords in question order, without duplicates.
     static func keywords(in question: String) -> [String] {
         var nouns: [String] = [], words: [String] = []
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
@@ -81,6 +106,8 @@ public struct Retriever: Sendable {
         return nouns.isEmpty ? words : nouns
     }
 
+    /// Common English and German words that carry no meaning for the search, folded like
+    /// the keywords (no case, no diacritics).
     private static let stopWords: Set<String> = [
         // English
         "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our",

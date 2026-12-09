@@ -73,11 +73,16 @@ final class SQLiteDatabase: @unchecked Sendable {
         var description: String { "SQLite error \(code): \(message)" }
     }
 
+    /// The `sqlite3` connection.
     private var handle: OpaquePointer?
+    /// Prepared statements by SQL text, finalized in `deinit`.
     private var statements: [String: OpaquePointer] = [:]
 
-    /// Opens (and creates, if needed) the database at `path`. Pass `":memory:"` for a
-    /// private in-memory database, which tests use.
+    /// Opens (and creates, if needed) the database at `path`.
+    ///
+    /// - Parameter path: A file path, or `":memory:"` for a private in-memory database,
+    ///   which tests use.
+    /// - Throws: ``Error`` if the file can't be opened or created.
     init(path: String) throws {
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         let result = sqlite3_open_v2(path, &handle, flags, nil)
@@ -94,17 +99,27 @@ final class SQLiteDatabase: @unchecked Sendable {
     }
 
     /// Runs one or more SQL statements that take no parameters.
+    ///
+    /// - Throws: ``Error`` from the first statement that fails; earlier ones stay applied.
     func execute(_ sql: String) throws {
         try check(sqlite3_exec(handle, sql, nil, nil, nil))
     }
 
     /// Runs one statement with `values` bound to its `?` placeholders, discarding any rows.
+    ///
+    /// - Throws: ``Error`` if the statement can't be prepared or fails.
     func run(_ sql: String, _ values: Value...) throws {
         try query(sql, values) { _ in }
     }
 
     /// Runs one statement with `values` bound to its `?` placeholders and calls `row` for
-    /// each result row. The row is only valid inside the call.
+    /// each result row.
+    ///
+    /// - Parameters:
+    ///   - sql: One SQL statement; its prepared form is cached by this text.
+    ///   - values: Bound to the `?` placeholders in order.
+    ///   - row: Called once per result row. The ``Row`` is only valid inside the call.
+    /// - Throws: ``Error`` if the statement fails, or whatever `row` throws.
     func query(_ sql: String, _ values: [Value] = [], row: (Row) throws -> Void) throws {
         let statement = try prepared(sql)
         defer {
@@ -122,7 +137,10 @@ final class SQLiteDatabase: @unchecked Sendable {
         }
     }
 
-    /// The first column of the first row, as a `Double`; `nil` when there is no row or it is NULL.
+    /// The first column of the first row, as a `Double`.
+    ///
+    /// - Returns: The value, or `nil` when there is no row or it is `NULL`.
+    /// - Throws: ``Error`` if the statement fails.
     func scalar(_ sql: String, _ values: Value...) throws -> Double? {
         var result: Double?
         try query(sql, values) { row in
@@ -133,6 +151,13 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     /// Runs `body` in a transaction: all its changes are committed together, or, if it
     /// throws, none of them are.
+    ///
+    /// `BEGIN IMMEDIATE` takes the write lock at the start, so the commit can't fail
+    /// because another connection wrote in between.
+    ///
+    /// - Returns: What `body` returns.
+    /// - Throws: What `body` throws, after rolling back, or ``Error`` if the transaction
+    ///   can't begin or commit.
     func transaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do {
@@ -147,6 +172,7 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     // MARK: - Private
 
+    /// The prepared statement for `sql`, from the cache or prepared now and cached.
     private func prepared(_ sql: String) throws -> OpaquePointer {
         if let statement = statements[sql] { return statement }
         var statement: OpaquePointer?
@@ -156,6 +182,7 @@ final class SQLiteDatabase: @unchecked Sendable {
         return statement
     }
 
+    /// Binds `value` to the placeholder at `index` (from 1).
     private func bind(_ value: Value, at index: Int32, in statement: OpaquePointer) throws {
         // SQLITE_TRANSIENT: SQLite copies the string, so the Swift buffer may go away.
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -167,6 +194,7 @@ final class SQLiteDatabase: @unchecked Sendable {
         }
     }
 
+    /// Throws ``Error`` with SQLite's message unless `result` means success.
     private func check(_ result: Int32) throws {
         guard result == SQLITE_OK || result == SQLITE_DONE || result == SQLITE_ROW else {
             throw Error(code: result, message: String(cString: sqlite3_errmsg(handle)))

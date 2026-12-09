@@ -55,8 +55,8 @@ import UniformTypeIdentifiers
 /// For another plain-text format, add its extension to `textExtensions`. For a format
 /// `NSAttributedString` can read, add it to `richExtensions`. For any other binary format,
 /// add a branch to ``extract(_:)`` that returns its text, and the extension to
-/// ``canExtract(_:)``. Nothing else needs to change; re-run with `--rebuild` to pick up
-/// files that were skipped before.
+/// ``canExtract(_:)``. Nothing else needs to change: files that weren't readable before
+/// aren't in the store, so the next run indexes them without `--rebuild`.
 ///
 /// ## Example
 ///

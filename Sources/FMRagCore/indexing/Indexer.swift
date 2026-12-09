@@ -21,8 +21,8 @@ import Foundation
 ///
 /// ## Identifiers
 ///
-/// Each passage is identified as `<folder id>:<relative path>#<ordinal>`, for example
-/// `3fa1c0de…:docs/setup.md#2`, where the folder ID is ``Store/id(for:)``.
+/// A passage is identified by its file's relative path and its position in the file
+/// (`ordinal`, from 0); the store assigns its numeric row ID.
 ///
 /// ## Change detection
 ///
@@ -73,8 +73,13 @@ public struct Indexer: Sendable {
     /// Brings `store` up to date with the folder.
     ///
     /// `async` so front ends run it off the main actor; the work itself is synchronous.
-    /// - Parameter rebuild: Empty the store first, then index every file again.
-    /// - Throws: ``SQLiteDatabase/Error`` when the store can't be written.
+    ///
+    /// - Parameters:
+    ///   - store: The folder's store, opened with ``Store/init(for:in:)``.
+    ///   - rebuild: Empty the store first, then index every file again.
+    /// - Returns: What changed, for the summary the front end shows.
+    /// - Throws: ``SQLiteDatabase/Error`` when the store can't be read or written. Files
+    ///   committed before the error stay indexed.
     public func run(store: Store, rebuild: Bool) async throws -> Report {
         var report = Report()
         if rebuild { try store.removeAll() }
@@ -88,7 +93,6 @@ public struct Indexer: Sendable {
             report.removed += 1
         }
 
-        let folderID = Store.id(for: root)
         let chunker = Chunker()
         for file in files {
             let values = try? file.url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -105,10 +109,8 @@ public struct Indexer: Sendable {
                 continue
             }
 
-            let chunks = chunker.chunk(text).enumerated().map { i, piece in
-                (id: "\(folderID):\(file.relative)#\(i)", chunk: Store.Chunk(path: file.relative, ordinal: i, text: piece))
-            }
-            try store.replaceFile(file.relative, modified: modified, size: size, chunks: chunks)
+            let chunks = chunker.chunk(text)
+            try store.replaceFile(file.relative, modified: modified, size: size, passages: chunks)
             report.chunks += chunks.count
             if previous == nil { report.added += 1 } else { report.updated += 1 }
             if verbose { log("  indexed \(file.relative) (\(chunks.count) chunks)") }
@@ -118,24 +120,25 @@ public struct Indexer: Sendable {
 
     // MARK: - Removing every index
 
-    /// Removes every folder fm-rag has indexed by deleting its store.
+    /// Removes the index of every folder fm-rag has indexed by deleting its store.
     ///
-    /// The folders are found through their stores in `directory` (``Store/indexedFolders(in:)``).
-    /// No ``Store`` for these folders should be open while this runs.
+    /// Every `<id>.sqlite` file in `directory` is deleted with its `-wal` and `-shm` files
+    /// (``Store/storeIDs(in:)``); the databases aren't opened. No ``Store`` should be open
+    /// while this runs.
     ///
     /// Spotlight items written by versions of fm-rag that used Core Spotlight are not
     /// removed here.
     ///
     /// - Parameter directory: The directory that holds the stores; defaults to
     ///   ``Store/defaultDirectory``.
-    /// - Returns: The folders that were removed, sorted by ID.
-    /// - Throws: A file system error; folders removed before it stay removed.
+    /// - Returns: The IDs of the stores that were removed, sorted.
+    /// - Throws: A file system error; stores removed before it stay removed.
     @discardableResult
-    public static func removeAllIndexes(in directory: URL = Store.defaultDirectory) async throws -> [Store.IndexedFolder] {
-        let folders = try Store.indexedFolders(in: directory)
-        for folder in folders {
-            try Store.deleteDatabase(id: folder.id, in: directory)
+    public static func removeAllIndexes(in directory: URL = Store.defaultDirectory) async throws -> [String] {
+        let ids = try Store.storeIDs(in: directory)
+        for id in ids {
+            try Store.deleteDatabase(id: id, in: directory)
         }
-        return folders
+        return ids
     }
 }

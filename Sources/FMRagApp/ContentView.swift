@@ -3,6 +3,12 @@ import FMRagCore
 import SwiftUI
 
 /// The single window: folder and index status, the question field, the answer and its sources.
+///
+/// ## Overview
+///
+/// The view only shows ``AppModel``'s state and calls its methods. With Private Cloud
+/// Compute selected, a notice under the question field says that data is sent to Apple;
+/// it must stay. A source opens its file in the default app.
 struct ContentView: View {
     @State private var model = AppModel()
     @State private var choosingFolder = false
@@ -54,6 +60,7 @@ struct ContentView: View {
         }
     }
 
+    /// The folder path, an indexing spinner and the index status line.
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -71,6 +78,7 @@ struct ContentView: View {
         }
     }
 
+    /// The question field with Ask, or Stop while an answer is generated.
     private var questionField: some View {
         HStack {
             TextField("Ask a question about your documents", text: $model.question)
@@ -87,6 +95,7 @@ struct ContentView: View {
         }
     }
 
+    /// The cited sources, numbered like the citations, each with its passage text.
     private var sourceList: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Sources").font(.headline)
@@ -109,6 +118,7 @@ struct ContentView: View {
         }
     }
 
+    /// Model picker, Rebuild Index, Remove All Indexes and Choose Folder.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem {

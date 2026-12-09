@@ -51,7 +51,7 @@ FMRagCLI/FMRag.swift (@main AsyncParsableCommand; FMRagApp's AppModel runs the s
   │
   └─ for each question:
        Retriever.retrieve
-         keywords(in:) ─► Store.search (FTS5 MATCH "a"* OR "b"*, ORDER BY bm25)
+         keywords(in:) ─► Store.search (FTS5 MATCH "a"* OR "b"*, ORDER BY rank)
        Answerer.answer
          fit (tokenCount) ─► prompt ─► Answer.text ─► stdout / window
        print sources
@@ -78,8 +78,8 @@ All model access is in `Answerer`. The model is called once per question, throug
 
 ```sql
 SELECT c.id, c.path, c.ordinal, c.text
-FROM (SELECT id, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) AS f
-JOIN chunks AS c ON c.id = f.id
+FROM (SELECT rowid, rank FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?) AS f
+JOIN chunks AS c ON c.id = f.rowid
 ORDER BY f.rank
 ```
 
@@ -192,9 +192,11 @@ An executable built by SwiftPM has no bundle identifier. `Package.swift` passes 
 
 ### One index per folder
 
-`Store.id(for:)` is the first 8 bytes of the SHA-256 of the folder's standardised absolute path, as 16 hex characters. It names the store database, `~/Library/Application Support/fm-rag/<id>.sqlite`, and prefixes every passage ID. Separate folders never see each other's passages, and `--rebuild` on one folder leaves the others alone.
+`Store.id(for:)` is the first 8 bytes of the SHA-256 of the folder's standardised absolute path, as 16 hex characters. It names the store database, `~/Library/Application Support/fm-rag/<id>.sqlite`. Separate folders never see each other's passages, and `--rebuild` on one folder leaves the others alone.
 
-`--remove-all` (and **Remove All Indexes** in the app) calls `Indexer.removeAllIndexes()`. It finds the indexed folders through `Store.indexedFolders()`, which lists the `<id>.sqlite` files, and deletes each database with its `-wal` and `-shm` files (`Store.deleteDatabase(id:)`).
+The database doesn't record its folder; the file name is the only link. Two folders would share a database only if their 64-bit hashes collided. By the birthday bound the chance is about n² / 2⁶⁵ for n folders, about 3 × 10⁻¹² for 10,000, so it isn't checked.
+
+`--remove-all` (and **Remove All Indexes** in the app) calls `Indexer.removeAllIndexes()`. It lists the `<id>.sqlite` files with `Store.storeIDs()` and deletes each database with its `-wal` and `-shm` files (`Store.deleteDatabase(id:)`), without opening them, so a damaged database is removed too. With `--verbose` the CLI prints the file names; the hash can't be turned back into a folder path.
 
 ## Data formats
 
@@ -203,26 +205,26 @@ An executable built by SwiftPM has no bundle identifier. `Package.swift` passes 
 One SQLite database per folder, accessed through `SQLiteDatabase`, a small wrapper around the system `libsqlite3` (no package dependency):
 
 ```sql
-meta   (key TEXT PRIMARY KEY, value TEXT NOT NULL)          -- 'root' → folder path
 files  (path TEXT PRIMARY KEY, modified REAL NOT NULL, size INTEGER NOT NULL)
-chunks (id TEXT PRIMARY KEY,                                -- 3fa1…:policies/vacation.md#0
+chunks (id INTEGER PRIMARY KEY,                            -- rowid of the full-text index
         path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
         ordinal INTEGER NOT NULL, text TEXT NOT NULL,
-        length INTEGER NOT NULL)                            -- characters; unused, kept for existing databases
-INDEX chunks_by_path ON chunks(path, ordinal)
-chunks_fts USING fts5(id UNINDEXED, text,                  -- full-text index over chunks
+        UNIQUE (path, ordinal))                             -- a passage is its file and position
+chunks_fts USING fts5(text, content = 'chunks',            -- index only; text read from chunks
+                      content_rowid = 'id',
                       tokenize = 'unicode61 remove_diacritics 2')
-TRIGGER chunks_fts_insert AFTER INSERT ON chunks           -- copies id and text
-TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- also fires for cascading deletes
+TRIGGER chunks_fts_insert AFTER INSERT ON chunks           -- indexes new.text under new.id
+TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- FTS5 'delete' with old.text; also on cascade
 ```
 
 - `modified` is seconds since 1 January 2001 as an 8-byte float, so it reads back as the identical `Date`.
 - A file counts as unchanged when both `modified` and `size` match. Otherwise `Store.replaceFile` swaps the file's rows in one transaction, and the triggers update `chunks_fts` in the same transaction.
-- `chunks_fts` keeps its own copy of the text and ID, which roughly doubles the database size. An external-content table would avoid the copy but is keyed on the `chunks` rowid, which is implicit (the primary key is `id TEXT`) and may change on `VACUUM`.
-- Databases created before `chunks_fts` existed get it filled once when opened, from `chunks`, and the meta key `fts` records that. No re-extraction is needed.
+- A passage is identified by `(path, ordinal)`, which is unique; the constraint's index also reads a file's passages in order. `id` is a number SQLite assigns on insert. It is only the link to the full-text index, valid within one database, and a file indexed again gets new numbers. `Retriever.Hit.id` carries it, but the front ends show path and part.
+- `chunks_fts` is an external-content FTS5 table: it stores only the word index and reads the text from `chunks`, so the text is stored once. FTS5 refers to rows by integer rowid, so `chunks.id` is an explicit `INTEGER PRIMARY KEY`; an implicit rowid could be renumbered by `VACUUM`, an explicit one never is. On the 5,301 passages of `test1/bible.pdf` the database is 8.6 MB, against 16.7 MB with a copied text and a text passage ID.
+- Because the index doesn't hold the text, `chunks` must only change through its triggers: the delete trigger passes the old text to FTS5's `'delete'` command so it can remove the right words. `INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')` verifies the index against `chunks`; a test runs it.
+- Databases from earlier development versions (a text passage ID, or a full-text table with its own copy of the text) are not migrated. Remove them with `fm-rag --remove-all` and index again.
 - Nothing is loaded up front. Opening a store reads no passages; a question reads only the top-k passages the search returns. Memory use doesn't grow with the folder.
 - The database runs in WAL mode with `synchronous = NORMAL`; `-wal` and `-shm` files sit next to it.
-- If the recorded `root` doesn't match the folder, which only happens on a hash collision, the database is emptied.
 - Earlier versions kept a JSON file (`<id>.json`). It isn't read or migrated; each folder is indexed again once, and the old file can be deleted.
 
 ### How the store uses SQLite
@@ -231,16 +233,16 @@ TRIGGER chunks_fts_delete AFTER DELETE ON chunks           -- also fires for cas
 
 | `Store` method | SQL | Called by |
 |---|---|---|
-| `init(for:in:)` | `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`, FTS5 table, triggers), checks `meta.root`, fills `chunks_fts` once for older databases | `FMRag.run` |
-| `fileEntry(for:)` | `SELECT modified, size FROM files WHERE path = ?` and the file's chunk IDs | `Indexer` |
+| `init(for:in:)` | `Store.schema` (pragmas, `CREATE TABLE IF NOT EXISTS`, FTS5 table, triggers) | `FMRag.run` |
+| `fileEntry(for:)` | `SELECT modified, size FROM files WHERE path = ?` | `Indexer` |
 | `filePaths()` | `SELECT path FROM files ORDER BY path` | `Indexer` (removed files) |
-| `replaceFile(_:modified:size:chunks:)` | one transaction: delete the file row, insert it again, insert each passage | `Indexer` |
+| `replaceFile(_:modified:size:passages:)` | one transaction: delete the file row, insert it again, insert each passage text with its position as `ordinal` | `Indexer` |
 | `removeFile(_:)` | `DELETE FROM files WHERE path = ?` (passages follow through `ON DELETE CASCADE`) | `Indexer` |
 | `removeAll()` | `DELETE FROM chunks; DELETE FROM files` | `Indexer` with `--rebuild` |
 | `search(_:limit:)` | FTS5 `MATCH ?` on `chunks_fts`, `ORDER BY rank` (BM25), joined to `chunks` | `Retriever` |
-| `chunks(ids:)` | `SELECT … FROM chunks WHERE id IN (?, …)`, in batches of 500, returned in the order of the IDs | tests |
+| `chunks(of:)` | `SELECT ordinal, text FROM chunks WHERE path = ? ORDER BY ordinal` | tests |
 | `fileCount`, `chunkCount` | `SELECT COUNT(*)` | `FMRag` (summary line) |
-| `indexedFolders(in:)` (static) | lists `<id>.sqlite` files, reads each `meta.root` | `Indexer.removeAllIndexes` |
+| `storeIDs(in:)` (static) | none; lists the `<id>.sqlite` files | `Indexer.removeAllIndexes` |
 | `deleteDatabase(id:in:)` (static) | none; deletes the database file and its `-wal` and `-shm` files | `Indexer.removeAllIndexes` |
 
 All values are bound, never pasted into the SQL (the FTS5 match expression too), so file names and passage text can contain any character. A `Store` is used by one task at a time (indexing, then questions); the connection is opened with `SQLITE_OPEN_FULLMUTEX` as a safety net.
@@ -254,7 +256,7 @@ The first store was one JSON file per folder, decoded completely on every run an
 | 1,000 | 24 MB | 0.15 s | 30 MB | < 1 ms |
 | 10,000 | 242 MB | 1.8 s, about 350 MB in memory | 294 MB | 1 ms, no passages in memory |
 
-SQLite is slightly larger on disk (the index on `path` and the `length` column), but startup cost and memory no longer depend on the size of the folder, and an interrupted run keeps every file it finished.
+SQLite is slightly larger on disk (the index on `path`), but startup cost and memory no longer depend on the size of the folder, and an interrupted run keeps every file it finished.
 
 ## Error handling
 

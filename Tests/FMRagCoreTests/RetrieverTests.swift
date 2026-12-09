@@ -49,10 +49,7 @@ struct RetrieverRetrievalTests {
 
     func store(_ texts: String...) throws -> Store {
         let store = try Store.inMemory(for: root)
-        let id = Store.id(for: root)
-        try store.replaceFile("a.md", modified: .now, size: 1, chunks: texts.enumerated().map { ordinal, text in
-            ("\(id):a.md#\(ordinal)", Store.Chunk(path: "a.md", ordinal: ordinal, text: text))
-        })
+        try store.replaceFile("a.md", modified: .now, size: 1, passages: texts)
         return store
     }
 

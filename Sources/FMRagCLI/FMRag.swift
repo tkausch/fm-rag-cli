@@ -3,7 +3,8 @@ import FMRagCore
 import Foundation
 
 /// The `fm-rag` command: index a folder into a local SQLite store, then answer questions about it
-/// with Apple's on-device foundation model.
+/// with Apple's on-device foundation model or, with `--model private-cloud`, on Private Cloud
+/// Compute.
 ///
 /// ## Overview
 ///
@@ -33,7 +34,11 @@ import Foundation
 ///    ``Indexer``, then answers one question or starts the interactive prompt, using
 ///    ``Retriever`` and ``Answerer`` for each question.
 /// 3. An error thrown from ``run()``, such as an `FMRagError`, is printed as `Error: <message>`
-///    on stderr and the process exits with status 1.
+///    on stderr and the process exits with status 1. A failed answer in interactive mode is
+///    printed the same way, and the prompt continues.
+///
+/// Answers and sources go to stdout; progress, notices and errors go to stderr (`log(_:)`),
+/// so the answer can be piped.
 ///
 /// ## Adding an option
 ///
@@ -111,10 +116,12 @@ struct FMRag: AsyncParsableCommand {
         if let topK, topK <= 0 { throw ValidationError("--top-k must be a positive number.") }
     }
 
-    /// Indexes the folder, then answers ``question`` or reads questions until an empty line.
+    /// Removes every index for `--remove-all`; otherwise indexes the folder, then answers
+    /// ``question`` or reads questions until an empty line.
     ///
     /// - Throws: `FMRagError` when the model is unavailable or no document is readable;
-    ///   errors from the store when indexing fails.
+    ///   errors from the store when indexing fails; `ExitCode.failure` when the one
+    ///   ``question`` couldn't be answered (the error was already printed).
     func run() async throws {
         if removeAll { return try await removeAllIndexes() }
         guard let directory else { throw ValidationError("Missing expected argument '<directory>'.") }
@@ -135,6 +142,11 @@ struct FMRag: AsyncParsableCommand {
     // MARK: - Steps of run()
 
     /// Creates the answerer and, unless `--index-only`, checks that its model can be used now.
+    ///
+    /// For Private Cloud Compute it prints the notice that data leaves the Mac; that notice
+    /// must stay.
+    ///
+    /// - Throws: `FMRagError` from ``Answerer/checkAvailability()``.
     private func makeAnswerer() throws -> Answerer {
         let answerer = Answerer(backend: model)
         guard !indexOnly else { return answerer }
@@ -145,16 +157,21 @@ struct FMRag: AsyncParsableCommand {
         return answerer
     }
 
-    /// Removes every folder's store and reports what was removed.
+    /// Removes every folder's store and reports what was removed on stderr.
+    ///
+    /// - Throws: A file system error if a store can't be deleted.
     private func removeAllIndexes() async throws {
         let removed = try await Indexer.removeAllIndexes()
         if verbose {
-            for folder in removed { log("removed \(folder.root ?? "unknown folder") (\(folder.id))") }
+            for id in removed { log("removed \(id).sqlite") }
         }
         log(removed.isEmpty ? "No indexed folders found." : "Removed the index of \(removed.count) folder(s).")
     }
 
-    /// Opens the folder's store, brings it up to date and prints a summary.
+    /// Opens the folder's store, brings it up to date and prints a summary on stderr.
+    ///
+    /// - Returns: The open, up-to-date store.
+    /// - Throws: Errors from opening or writing the store.
     private func updateIndex(_ directory: URL) async throws -> Store {
         let store = try Store(for: directory)
         log("Indexing \(directory.path) …")
@@ -179,6 +196,10 @@ struct FMRag: AsyncParsableCommand {
     }
 
     /// Retrieves, answers and prints sources. Errors are reported but don't end interactive mode.
+    ///
+    /// The answer streams to stdout as it is generated. Only the cited sources are listed,
+    /// after the answer is complete.
+    ///
     /// - Returns: `false` if the answer could not be generated.
     @discardableResult
     private func ask(_ question: String, retriever: Retriever, answerer: Answerer) async -> Bool {

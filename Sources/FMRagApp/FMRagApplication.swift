@@ -3,9 +3,11 @@ import SwiftUI
 
 /// The fm-rag app: one window to choose a folder, ask questions and read cited answers.
 ///
+/// ## Overview
+///
 /// It uses the same ``FMRagCore`` pipeline as the `fm-rag` command and the same per-folder
-/// index, because both binaries embed `Support/Info.plist` with one bundle identifier. A
-/// folder indexed by one is up to date for the other.
+/// stores in `Store.defaultDirectory`, so a folder indexed by one is up to date for the
+/// other.
 @main
 struct FMRagApplication: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
@@ -18,6 +20,12 @@ struct FMRagApplication: App {
 }
 
 /// Makes the bare executable behave like an app.
+///
+/// ## Overview
+///
+/// SwiftPM builds `FMRagApp` as a plain executable, not an `.app` bundle. Without this
+/// delegate it would start without a Dock icon or menu bar and stay open after its window
+/// is closed.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -4,10 +4,16 @@ import Observation
 
 /// The app's state: the open folder, its index, and the current question and answer.
 ///
+/// ## Overview
+///
 /// Mirrors what the CLI's `run()` does: ``open(_:rebuild:)`` brings the folder's index up to
 /// date with ``Indexer``, and ``ask()`` runs ``Retriever`` and ``Answerer`` for one question.
 /// The answer text is replaced with each streamed snapshot; the sources appear once the
 /// answer is complete, and only those it cites, each with its `[n]`.
+///
+/// The class is on the main actor because SwiftUI reads it. The long work (indexing,
+/// retrieval, generation) runs in the core's nonisolated async functions, so the window
+/// stays responsive. The last folder is saved in `UserDefaults` and reopened at launch.
 @MainActor
 @Observable
 final class AppModel {
@@ -15,10 +21,13 @@ final class AppModel {
     private(set) var folder: URL?
     /// One line about the index: progress, the summary, or why it failed.
     private(set) var status = "Choose a folder of documents to begin."
+    /// Whether the index is being built or removed; most controls are disabled meanwhile.
     private(set) var isIndexing = false
+    /// Whether an answer is being generated; the Ask button becomes Stop.
     private(set) var isAnswering = false
     /// The model that writes the answers.
     var backend: Answerer.Backend = .onDevice
+    /// The question field's text.
     var question = ""
     /// The answer so far.
     private(set) var answer = ""
@@ -27,8 +36,11 @@ final class AppModel {
     /// The last indexing or answering error, shown in the window.
     private(set) var error: String?
 
+    /// The open folder's retriever; `nil` until its index is ready.
     private var retriever: Retriever?
+    /// The answer being generated, kept so ``stop()`` can cancel it.
     private var answerTask: Task<Void, Never>?
+    /// The `UserDefaults` key for the last opened folder.
     private static let folderKey = "lastFolder"
 
     /// Reopens the folder from the last session, if it still exists.
@@ -39,12 +51,17 @@ final class AppModel {
         Task { await open(URL(filePath: path)) }
     }
 
+    /// Whether a question can be asked now: the index is ready, nothing is running, and the
+    /// question isn't empty.
     var canAsk: Bool {
         retriever != nil && !isIndexing && !isAnswering
             && !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Opens `url` and brings its index up to date; with `rebuild`, indexes every file again.
+    ///
+    /// Clears the previous answer. Errors, including a folder without readable documents,
+    /// go to ``error``; the folder can't be asked about then.
     func open(_ url: URL, rebuild: Bool = false) async {
         guard !isIndexing else { return }
         let folder = url.standardizedFileURL
@@ -100,6 +117,9 @@ final class AppModel {
     }
 
     /// Answers ``question`` with the selected model.
+    ///
+    /// Checks the model's availability, retrieves ``Answerer/Backend/defaultTopK``
+    /// passages and streams the answer into ``answer``. Errors go to ``error``.
     func ask() {
         guard canAsk, let retriever else { return }
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
