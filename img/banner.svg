@@ -1,104 +1,104 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
   <title id="title">fm-rag</title>
-  <desc id="desc">Banner for fm-rag: a logo of a magnifying lens holding a sparkle and connected nodes, standing for search and a foundation model, next to the name fm-rag and the tagline "Private, cited answers from your documents on macOS".</desc>
+  <desc id="desc">Abstract banner for fm-rag: rows of faint text lines stand for documents; a few glowing passages flow along curves into a single point of light, the language model. Next to it the name fm-rag and the tagline "Private, cited answers from your documents on macOS".</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0B1022"/>
       <stop offset="0.55" stop-color="#151236"/>
       <stop offset="1" stop-color="#22103A"/>
     </linearGradient>
-    <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#4F7BFF" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#4F7BFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#E05BD0" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#E05BD0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="hot" gradientUnits="userSpaceOnUse" x1="560" y1="0" x2="960" y2="0">
       <stop offset="0" stop-color="#3FD5FF"/>
       <stop offset="0.5" stop-color="#7B6CFF"/>
       <stop offset="1" stop-color="#FF6FB5"/>
     </linearGradient>
-    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#C9C2FF"/>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7B6CFF" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#FF6FB5" stop-opacity="0.9"/>
     </linearGradient>
-    <radialGradient id="lens" cx="0.4" cy="0.35" r="0.7">
-      <stop offset="0" stop-color="#2A2A66" stop-opacity="0.9"/>
-      <stop offset="1" stop-color="#0E0F2A" stop-opacity="0.9"/>
+    <radialGradient id="orb" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.25" stop-color="#E9D9FF"/>
+      <stop offset="0.6" stop-color="#B07BFF" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#FF6FB5" stop-opacity="0"/>
     </radialGradient>
-    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="6"/>
-    </filter>
+    <radialGradient id="haze" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7B6CFF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7B6CFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
   </defs>
-
-  <!-- Background -->
   <rect width="1280" height="320" fill="url(#bg)"/>
-  <circle cx="230" cy="150" r="230" fill="url(#glowA)"/>
-  <circle cx="1120" cy="300" r="260" fill="url(#glowB)"/>
+  <circle cx="1110" cy="160" r="230" fill="url(#haze)"/>
 
-  <!-- Faint document lines behind the logo -->
-  <g stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="6" stroke-linecap="round">
-    <line x1="96" y1="70"  x2="260" y2="70"/>
-    <line x1="96" y1="96"  x2="300" y2="96"/>
-    <line x1="96" y1="122" x2="220" y2="122"/>
-    <line x1="96" y1="226" x2="250" y2="226"/>
-    <line x1="96" y1="252" x2="190" y2="252"/>
+  <g stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="5" stroke-linecap="round">
+    <line x1="560" y1="46" x2="656" y2="46"/>
+    <line x1="560" y1="61" x2="634" y2="61"/>
+    <line x1="560" y1="76" x2="665" y2="76"/>
+    <line x1="560" y1="91" x2="621" y2="91"/>
+    <line x1="560" y1="106" x2="594" y2="106"/>
+    <line x1="560" y1="136" x2="661" y2="136"/>
+    <line x1="560" y1="151" x2="622" y2="151"/>
+    <line x1="560" y1="166" x2="679" y2="166"/>
+    <line x1="560" y1="181" x2="603" y2="181"/>
+    <line x1="560" y1="196" x2="619" y2="196"/>
+    <line x1="560" y1="241" x2="623" y2="241"/>
+    <line x1="560" y1="256" x2="605" y2="256"/>
+    <line x1="560" y1="271" x2="626" y2="271"/>
+    <line x1="700" y1="61" x2="762" y2="61"/>
+    <line x1="700" y1="76" x2="770" y2="76"/>
+    <line x1="700" y1="91" x2="783" y2="91"/>
+    <line x1="700" y1="121" x2="762" y2="121"/>
+    <line x1="700" y1="136" x2="805" y2="136"/>
+    <line x1="700" y1="151" x2="761" y2="151"/>
+    <line x1="700" y1="166" x2="783" y2="166"/>
+    <line x1="700" y1="181" x2="732" y2="181"/>
+    <line x1="700" y1="196" x2="772" y2="196"/>
+    <line x1="700" y1="226" x2="773" y2="226"/>
+    <line x1="700" y1="241" x2="770" y2="241"/>
+    <line x1="700" y1="256" x2="766" y2="256"/>
+    <line x1="700" y1="271" x2="794" y2="271"/>
+    <line x1="840" y1="46" x2="918" y2="46"/>
+    <line x1="840" y1="76" x2="919" y2="76"/>
+    <line x1="840" y1="106" x2="876" y2="106"/>
+    <line x1="840" y1="136" x2="903" y2="136"/>
+    <line x1="840" y1="166" x2="921" y2="166"/>
+    <line x1="840" y1="181" x2="901" y2="181"/>
+    <line x1="840" y1="196" x2="949" y2="196"/>
+    <line x1="840" y1="211" x2="954" y2="211"/>
+    <line x1="840" y1="226" x2="953" y2="226"/>
+    <line x1="840" y1="241" x2="941" y2="241"/>
+    <line x1="840" y1="256" x2="889" y2="256"/>
+    <line x1="840" y1="271" x2="926" y2="271"/>
   </g>
-
-  <!-- Logo: lens (search) holding a sparkle and nodes (foundation model) -->
-  <g transform="translate(230 150)">
-    <!-- handle -->
-    <line x1="56" y1="56" x2="104" y2="104" stroke="url(#ring)" stroke-width="22" stroke-linecap="round"/>
-    <!-- glow + lens -->
-    <circle r="82" fill="none" stroke="url(#ring)" stroke-width="16" filter="url(#soft)" opacity="0.6"/>
-    <circle r="74" fill="url(#lens)"/>
-    <circle r="78" fill="none" stroke="url(#ring)" stroke-width="14"/>
-
-    <!-- network of nodes -->
-    <g stroke="#9FA8FF" stroke-opacity="0.55" stroke-width="2.5">
-      <line x1="-38" y1="-30" x2="0" y2="0"/>
-      <line x1="40" y1="-26" x2="0" y2="0"/>
-      <line x1="-30" y1="38" x2="0" y2="0"/>
-      <line x1="36" y1="34" x2="0" y2="0"/>
-      <line x1="-38" y1="-30" x2="40" y2="-26"/>
-      <line x1="-30" y1="38" x2="36" y2="34"/>
-    </g>
-    <g fill="#3FD5FF">
-      <circle cx="-38" cy="-30" r="6"/>
-      <circle cx="36" cy="34" r="6"/>
-    </g>
-    <g fill="#FF6FB5">
-      <circle cx="40" cy="-26" r="5"/>
-      <circle cx="-30" cy="38" r="5"/>
-    </g>
-
-    <!-- four-point sparkle -->
-    <path d="M0 -40 C 6 -10, 10 -6, 40 0 C 10 6, 6 10, 0 40 C -6 10, -10 6, -40 0 C -10 -6, -6 -10, 0 -40 Z"
-          fill="url(#spark)"/>
-    <path d="M44 -52 C 46 -44, 48 -42, 56 -40 C 48 -38, 46 -36, 44 -28 C 42 -36, 40 -38, 32 -40 C 40 -42, 42 -44, 44 -52 Z"
-          fill="#FFFFFF" opacity="0.85"/>
+  <g fill="none" stroke="url(#flow)" stroke-width="1.6">
+    <path d="M674 226 C 764 226, 970 176.5, 1096 160"/>
+    <path d="M815 46 C 905 46, 970 131.5, 1096 160"/>
+    <path d="M633 121 C 723 121, 970 150.25, 1096 160"/>
+    <path d="M908 151 C 998 151, 970 157.75, 1096 160"/>
+    <path d="M776 106 C 866 106, 970 146.5, 1096 160"/>
+    <path d="M948 91 C 1038 91, 970 142.75, 1096 160"/>
+    <path d="M914 61 C 1004 61, 970 135.25, 1096 160"/>
   </g>
-
-  <!-- Name and tagline -->
-  <text x="420" y="150" fill="#FFFFFF"
-        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="92" font-weight="700" letter-spacing="-2">fm-rag</text>
-  <text x="424" y="200" fill="#C9CCF5"
-        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="30" font-weight="400">Private, cited answers from your documents on macOS</text>
-
-  <!-- Feature chips -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif"
-     font-size="18" font-weight="600" fill="#E6E8FF">
-    <rect x="424" y="230" width="128" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.08" stroke="#3FD5FF" stroke-opacity="0.6"/>
-    <text x="488" y="254" text-anchor="middle">On-device</text>
-    <rect x="566" y="230" width="150" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.08" stroke="#7B6CFF" stroke-opacity="0.7"/>
-    <text x="641" y="254" text-anchor="middle">Cited sources</text>
-    <rect x="730" y="230" width="166" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.08" stroke="#9A6CFF" stroke-opacity="0.7"/>
-    <text x="813" y="254" text-anchor="middle">SQLite FTS5</text>
-    <rect x="910" y="230" width="210" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.08" stroke="#FF6FB5" stroke-opacity="0.7"/>
-    <text x="1015" y="254" text-anchor="middle">Foundation Models</text>
+  <g stroke="url(#hot)" stroke-width="5" stroke-linecap="round">
+    <line x1="560" y1="226" x2="668" y2="226" filter="url(#blur)" opacity="0.8"/>
+    <line x1="560" y1="226" x2="668" y2="226"/>
+    <line x1="700" y1="46" x2="809" y2="46" filter="url(#blur)" opacity="0.8"/>
+    <line x1="700" y1="46" x2="809" y2="46"/>
+    <line x1="560" y1="121" x2="627" y2="121" filter="url(#blur)" opacity="0.8"/>
+    <line x1="560" y1="121" x2="627" y2="121"/>
+    <line x1="840" y1="151" x2="902" y2="151" filter="url(#blur)" opacity="0.8"/>
+    <line x1="840" y1="151" x2="902" y2="151"/>
+    <line x1="700" y1="106" x2="770" y2="106" filter="url(#blur)" opacity="0.8"/>
+    <line x1="700" y1="106" x2="770" y2="106"/>
+    <line x1="840" y1="91" x2="942" y2="91" filter="url(#blur)" opacity="0.8"/>
+    <line x1="840" y1="91" x2="942" y2="91"/>
+    <line x1="840" y1="61" x2="908" y2="61" filter="url(#blur)" opacity="0.8"/>
+    <line x1="840" y1="61" x2="908" y2="61"/>
   </g>
+  <circle cx="1110" cy="160" r="70" fill="url(#orb)"/>
+  <circle cx="1110" cy="160" r="7" fill="#FFFFFF"/>
+  <text x="88" y="166" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="92" font-weight="700" letter-spacing="-2">fm-rag</text>
+  <text x="92" y="212" fill="#C9CCF5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="24" font-weight="400">Private, cited answers from</text>
+  <text x="92" y="244" fill="#C9CCF5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="24" font-weight="400">your documents on macOS</text>
 </svg>
