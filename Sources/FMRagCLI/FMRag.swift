@@ -95,8 +95,8 @@ struct FMRag: AsyncParsableCommand {
     /// Remove every folder's store, then exit.
     var removeAll = false
 
-    @Flag(name: .shortAndLong, help: "Show indexed files, search keywords and how many passages were cited.")
-    /// Print indexed files, search keywords and the citation count on stderr.
+    @Flag(name: .shortAndLong, help: "Show indexed files and how many passages were cited.")
+    /// Print indexed files and the citation count on stderr.
     var verbose = false
 
     /// Rejects a missing directory, a non-positive `--top-k`, and `--remove-all` combined with
@@ -197,16 +197,16 @@ struct FMRag: AsyncParsableCommand {
 
     /// Retrieves, answers and prints sources. Errors are reported but don't end interactive mode.
     ///
-    /// The answer streams to stdout as it is generated. Only the cited sources are listed,
-    /// after the answer is complete.
+    /// The search keywords and the number of passages found go to stderr first, so the user
+    /// can see why a passage was or wasn't found. The answer streams to stdout as it is
+    /// generated. Only the cited sources are listed, after the answer is complete.
     ///
     /// - Returns: `false` if the answer could not be generated.
     @discardableResult
     private func ask(_ question: String, retriever: Retriever, answerer: Answerer) async -> Bool {
         let (hits, keywords) = await retriever.retrieve(question, topK: topK ?? model.defaultTopK)
-        if verbose {
-            log("Search keywords: \(keywords.joined(separator: ", ")) — \(hits.count) passages")
-        }
+        let searched = keywords.isEmpty ? "none" : keywords.joined(separator: ", ")
+        log("Search keywords: \(searched) — \(hits.count) passages")
         let answer = await answerer.answer(question, hits: hits)
         var printed = ""
         do {

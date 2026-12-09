@@ -8,7 +8,8 @@ import Observation
 ///
 /// Mirrors what the CLI's `run()` does: ``open(_:rebuild:)`` brings the folder's index up to
 /// date with ``Indexer``, and ``ask()`` runs ``Retriever`` and ``Answerer`` for one question.
-/// The answer text is replaced with each streamed snapshot; the sources appear once the
+/// The search keywords are shown as soon as retrieval is done. The answer text is replaced
+/// with each streamed snapshot; the sources appear once the
 /// answer is complete, and only those it cites, each with its `[n]`.
 ///
 /// The class is on the main actor because SwiftUI reads it. The long work (indexing,
@@ -31,6 +32,9 @@ final class AppModel {
     var question = ""
     /// The answer so far.
     private(set) var answer = ""
+    /// The keywords the last question was searched for, and how many passages they found;
+    /// `nil` before the first search.
+    private(set) var search: (keywords: [String], passages: Int)?
     /// The passages the answer cites, with the numbers it cites them by.
     private(set) var sources: [Answerer.Citation] = []
     /// The last indexing or answering error, shown in the window.
@@ -70,6 +74,7 @@ final class AppModel {
         retriever = nil
         answer = ""
         sources = []
+        search = nil
         error = nil
         isIndexing = true
         status = "Indexing \(folder.lastPathComponent) …"
@@ -100,6 +105,7 @@ final class AppModel {
         retriever = nil
         answer = ""
         sources = []
+        search = nil
         error = nil
         UserDefaults.standard.removeObject(forKey: Self.folderKey)
         isIndexing = true
@@ -126,6 +132,7 @@ final class AppModel {
         let answerer = Answerer(backend: backend)
         answer = ""
         sources = []
+        search = nil
         error = nil
         isAnswering = true
 
@@ -133,7 +140,8 @@ final class AppModel {
             defer { isAnswering = false }
             do {
                 try answerer.checkAvailability()
-                let (hits, _) = await retriever.retrieve(question, topK: answerer.backend.defaultTopK)
+                let (hits, keywords) = await retriever.retrieve(question, topK: answerer.backend.defaultTopK)
+                search = (keywords, hits.count)
                 let result = await answerer.answer(question, hits: hits)
                 for try await text in result.text { answer = text }
                 if !Task.isCancelled { sources = result.cited(in: answer) }

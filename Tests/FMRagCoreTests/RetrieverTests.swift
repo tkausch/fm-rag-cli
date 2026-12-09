@@ -21,6 +21,24 @@ struct RetrieverKeywordTests {
         #expect(!keywords.contains("kept"))
     }
 
+    @Test("Adjectives are kept, general ones are stop words")
+    func adjectives() {
+        let keywords = Retriever.keywords(in: "Wie hoch ist die maximale Miete für kleine Wohnungen?")
+        #expect(keywords.contains("maximale"))
+        #expect(keywords.contains("kleine"))
+        #expect(keywords.contains("wohnungen"))
+        #expect(!Retriever.keywords(in: "Are there many different rules?").contains("many"))
+    }
+
+    @Test("Numbers are kept, including decimals; single digits are not")
+    func numbers() {
+        let keywords = Retriever.keywords(in: "Who approves travel expenses over 500 CHF in version 3.5?")
+        #expect(keywords.contains("500"))
+        #expect(keywords.contains("3.5"))
+        #expect(Retriever.keywords(in: "What changed in 2024?") == ["2024"])
+        #expect(!Retriever.keywords(in: "Was gilt nach 5 Jahren?").contains("5"))
+    }
+
     @Test("Diacritics are folded and duplicates removed")
     func folding() {
         let keywords = Retriever.keywords(in: "Wann öffnet das Büro, und wo ist das Büro?")
@@ -63,6 +81,17 @@ struct RetrieverRetrievalTests {
         let (hits, keywords) = await retriever.retrieve("Was geschah mit dem Turm zu Babel und Ninive?", topK: 2)
         #expect(keywords.contains("babel"))
         #expect(hits.map(\.chunk.ordinal) == [1, 0])
+    }
+
+    @Test("A number in the question finds the passage that has it, including a decimal")
+    func findsNumbers() async throws {
+        let retriever = Retriever(store: try store(
+            "Version 2.0 brought the new editor.",
+            "Version 3.5 removed the old export.",
+            "The release notes list every version."
+        ))
+        let (hits, _) = await retriever.retrieve("What changed in version 3.5?", topK: 1)
+        #expect(hits.map(\.chunk.ordinal) == [1])
     }
 
     @Test("No keywords or a top-k of 0 find nothing")

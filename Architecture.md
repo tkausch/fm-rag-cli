@@ -65,7 +65,7 @@ All model access is in `Answerer`. The model is called once per question, throug
 
 1. **Choose the model.** `Answerer(backend:)` holds `SystemLanguageModel.default`, and creates `PrivateCloudComputeLanguageModel()` only for `--model private-cloud`. See [Two model backends](#two-model-backends).
 2. **Check availability.** `FMRag.run()` calls `checkAvailability()` before indexing, so an unusable model fails the run early, unless `--index-only`. The app calls it before each question, because the model can be switched in the window.
-3. **Retrieve.** `Retriever.retrieve` returns up to top-k passages from the store's full-text search, best first. See [Full-text search in the store](#full-text-search-in-the-store).
+3. **Retrieve.** `Retriever.retrieve` returns up to top-k passages from the store's full-text search, best first, and the keywords it searched for. Both front ends always show those keywords and the number of passages found, the CLI on stderr and the app above the answer, so a poor answer can be traced to the search. See [Full-text search in the store](#full-text-search-in-the-store).
 4. **Fit.** `Answerer.fit` keeps as many of them as fit the context window. See [Fitting the context window](#fitting-the-context-window).
 5. **Prompt and stream.** `Answerer.prompt` numbers the passages, and a new `LanguageModelSession(model:instructions:)` streams the answer with `streamResponse(to:)`. `answer` returns it as `Answer.text`, whose elements each hold the full text so far: the CLI prints only the new part, the app replaces the text it shows. Generation starts when the stream is iterated and stops when iteration ends. See [Prompt](#prompt) and [One session per question](#one-session-per-question).
 6. **Sources.** `Answer.sources` holds the passages that reached the prompt. Once the stream has finished, `Answer.cited(in:)` keeps those the answer cites as `[n]`, `[n, m]` or `[n-m]`, each with its prompt number. `FMRag.ask` prints them and the app lists them, each with its passage text as one plain paragraph (`Citation.plainText`), so every `[n]` matches a listed source and every listed source is cited. An answer that cites nothing lists no sources; `--verbose` reports how many passages were in the prompt.
@@ -74,7 +74,7 @@ All model access is in `Answerer`. The model is called once per question, throug
 
 ### Full-text search in the store
 
-`Retriever.retrieve` takes the question's keywords (`Retriever.keywords(in:)`: nouns and names, case and diacritics folded, stop words removed, at most 8) and calls `Store.search(_:limit:)`. That runs one SQLite FTS5 query over `chunks_fts`:
+`Retriever.retrieve` takes the question's keywords (`Retriever.keywords(in:)`: nouns, names, adjectives and numbers, case and diacritics folded, stop words removed, at most 8; verbs are left out because a rare verb form pulls in unrelated passages) and calls `Store.search(_:limit:)`. That runs one SQLite FTS5 query over `chunks_fts`:
 
 ```sql
 SELECT c.id, c.path, c.ordinal, c.text

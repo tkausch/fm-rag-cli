@@ -79,32 +79,40 @@ public struct Retriever: Sendable {
 
     // MARK: - Text processing
 
-    /// Keywords for the full-text search: the question's nouns and names as typed,
-    /// with case and diacritics folded and stop words removed. Falls back to all content
-    /// words when `NLTagger` finds no noun.
+    /// Keywords for the full-text search: the question's nouns, names, adjectives and
+    /// numbers as typed, with case and diacritics folded and stop words removed. Falls back
+    /// to all content words when `NLTagger` finds none of these.
     ///
     /// Verbs are left out: they rarely appear in the answering passage in the same form, and
     /// a rare verb would weigh heavily in FTS5's ranking and pull in unrelated passages
-    /// ("Was geschah mit dem Turm zu Babel?" → `turm`, `babel`, not `geschah`). Words shorter
-    /// than three characters are dropped too.
+    /// ("Was geschah mit dem Turm zu Babel?" → `turm`, `babel`, not `geschah`). Adjectives
+    /// and numbers stay because they narrow the search ("kleine Wohnungen", "2024",
+    /// "version 3.5"); the most general adjectives are stop words. Words shorter than three
+    /// characters are dropped, numbers shorter than two: a single digit as a prefix term
+    /// matches too much.
     ///
     /// - Returns: The keywords in question order, without duplicates.
     static func keywords(in question: String) -> [String] {
-        var nouns: [String] = [], words: [String] = []
+        var keywords: [String] = [], words: [String] = []
         let tagger = NLTagger(tagSchemes: [.lexicalClass])
         tagger.string = question
         tagger.enumerateTags(in: question.startIndex..<question.endIndex, unit: .word, scheme: .lexicalClass,
                              options: [.omitWhitespace, .omitPunctuation]) { tag, range in
             let w = question[range].folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            guard w.count >= 3, !stopWords.contains(w), !words.contains(w) else { return true }
+            // NLTagger tags "2024" as a number but "3.5" as another word; both count as numbers.
+            let isNumber = tag == .number || (tag == .otherWord && w.contains(where: \.isNumber))
+            guard w.count >= (isNumber ? 2 : 3), !stopWords.contains(w), !words.contains(w) else { return true }
             words.append(w)
-            if tag == .noun || tag == .personalName || tag == .placeName || tag == .organizationName {
-                nouns.append(w)
+            if isNumber || tag.map(Self.keywordClasses.contains) == true {
+                keywords.append(w)
             }
             return true
         }
-        return nouns.isEmpty ? words : nouns
+        return keywords.isEmpty ? words : keywords
     }
+
+    /// Lexical classes that become keywords, besides numbers: nouns, names and adjectives.
+    private static let keywordClasses: Set<NLTag> = [.noun, .personalName, .placeName, .organizationName, .adjective]
 
     /// Common English and German words that carry no meaning for the search, folded like
     /// the keywords (no case, no diacritics).
@@ -116,11 +124,15 @@ public struct Retriever: Sendable {
         "than", "from", "have", "into", "about", "would", "could", "should", "will", "your", "been", "were",
         "being", "some", "such", "also", "only", "other", "more", "most", "very", "just", "tell", "explain",
         "describe", "please", "give", "list", "show", "why", "whom", "whose", "do", "be", "is",
+        "many", "much", "few", "same", "own", "several", "various", "certain", "possible", "different", "whole",
         // German
         "der", "die", "das", "und", "ist", "sind", "ein", "eine", "einen", "einem", "einer", "eines", "den",
         "dem", "des", "mit", "von", "zu", "zum", "zur", "auf", "fur", "nicht", "auch", "sich", "wie", "was",
         "wer", "wo", "wann", "warum", "welche", "welcher", "welches", "gibt", "es", "im", "in", "an", "am",
         "aus", "bei", "nach", "uber", "unter", "oder", "aber", "wenn", "dass", "kann", "konnen", "wird",
         "werden", "hat", "haben", "sein", "bitte", "erklare", "beschreibe", "mir", "mich", "ich", "du", "sie",
+        "viel", "viele", "vielen", "wenig", "wenige", "andere", "anderen", "anderer", "anderes", "gleiche",
+        "gleichen", "ganze", "ganzen", "eigene", "eigenen", "bestimmte", "bestimmten", "verschiedene",
+        "verschiedenen", "moglich", "mogliche", "moglichen",
     ]
 }

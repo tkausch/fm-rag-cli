@@ -62,7 +62,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift run FMRagApp
 fm-rag ~/Documents/handbook                       # ask interactively (empty line quits)
 fm-rag ~/Documents/handbook -q "Who approves travel expenses?"
 fm-rag ~/Documents/handbook --index-only          # only update the index
-fm-rag ~/Documents/handbook -v -q "…"             # show search keywords and citation count
+fm-rag ~/Documents/handbook -v -q "…"             # also show indexed files and citation count
 fm-rag --remove-all                               # remove the index of every folder
 ```
 
@@ -74,11 +74,11 @@ fm-rag --remove-all                               # remove the index of every fo
 | `--rebuild` | Rebuild the folder's index from scratch |
 | `--index-only` | Update the index, then exit |
 | `--remove-all` | Remove the index of every indexed folder, then exit; takes no folder |
-| `-v`, `--verbose` | Show indexed files, search keywords and how many passages the answer cited |
+| `-v`, `--verbose` | Show indexed files and how many passages the answer cited |
 
 Answers go to stdout, progress and errors to stderr. Exit codes: `0` success, `1` runtime error, `64` usage error.
 
-**Tip:** search is keyword-based, so use the words your documents use.
+**Tip:** search is keyword-based, so use the words your documents use. The keywords searched for are shown before each answer (on stderr in the CLI).
 
 ## Data
 

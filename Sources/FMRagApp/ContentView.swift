@@ -6,7 +6,8 @@ import SwiftUI
 ///
 /// ## Overview
 ///
-/// The view only shows ``AppModel``'s state and calls its methods. With Private Cloud
+/// The view only shows ``AppModel``'s state and calls its methods. After each search, the
+/// keywords used and the number of passages found are shown above the answer. With Private Cloud
 /// Compute selected, a notice under the question field says that data is sent to Apple;
 /// it must stay. A source opens its file in the default app.
 struct ContentView: View {
@@ -27,6 +28,13 @@ struct ContentView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let search = model.search {
+                        Label("Search keywords: \(search.keywords.isEmpty ? "none" : search.keywords.joined(separator: ", ")) — \(search.passages) passages",
+                              systemImage: "magnifyingglass")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                     if let error = model.error {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
