@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository. For what the tool does, see [README.md](README.md); for how and why it is built this way, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Read the architecture document before changing retrieval, the store or the prompt.
+Guidance for coding agents working in this repository. For what the tool does, see [README.md](README.md); for how and why it is built this way, see [Architecture.md](Architecture.md). Read the architecture document before changing retrieval, the store or the prompt.
 
 ## Project in one paragraph
 
@@ -36,7 +36,9 @@ Sources/FMRagApp/            @main SwiftUI App, AppModel (state + pipeline calls
 Support/Info.plist           embedded into both executables so they have a bundle ID
 Support/fm-rag.entitlements  Private Cloud Compute entitlement
 Tests/FMRagCoreTests/        Swift Testing (`import Testing`, `@Suite`, `@Test`), `@testable import FMRagCore`
-docs/                        ARCHITECTURE.md, LaTeX architecture paper + PDF, SVG diagrams
+Architecture.md              how and why fm-rag is built this way
+docs/                        LaTeX architecture paper + PDF
+img/                         SVG banner and diagrams
 ```
 
 ## Rules
@@ -44,7 +46,7 @@ docs/                        ARCHITECTURE.md, LaTeX architecture paper + PDF, SV
 **Keep the design decisions.** These were tried and decided; don't reverse them without being asked:
 
 - Retrieval is a fixed pipeline. Do **not** introduce `SpotlightSearchTool` or other model-driven search; widen recall through `Retriever.keywords(in:)` instead.
-- Retrieval is one FTS5 search in `Store.search(_:limit:)`: keywords joined with `OR`, ordered by BM25, and the retriever keeps that order. Spotlight was removed on purpose (ARCHITECTURE "Why Spotlight was removed"); don't bring it back. A second search path, such as vector search, needs a decision about how its order is merged with BM25.
+- Retrieval is one FTS5 search in `Store.search(_:limit:)`: keywords joined with `OR`, ordered by BM25, and the retriever keeps that order. Spotlight was removed on purpose (Architecture.md "Why Spotlight was removed"); don't bring it back. A second search path, such as vector search, needs a decision about how its order is merged with BM25.
 - One `LanguageModelSession` per question.
 - Every `[n]` citation must match a printed source: `Answerer.answer` returns exactly the passages that reached the prompt.
 - No new package dependencies. SQLite is accessed through `SQLiteDatabase` over the system `libsqlite3`.
@@ -80,11 +82,11 @@ docs/                        ARCHITECTURE.md, LaTeX architecture paper + PDF, SV
 | New app feature | `AppModel` for state and core calls, `ContentView` for UI | README if user-visible |
 | New file type | `Extractor.textExtensions` or a branch in `Extractor.extract` | README "Your formats" |
 | Skip more folders | `FileWalker.skippedDirectories` | — |
-| Passage size | `Chunker.targetSize`, `overlap` | ARCHITECTURE "Passage size"; needs `--rebuild` |
-| Store schema | `Store.schema` and its methods | ARCHITECTURE "Store" section; consider existing databases |
-| Prompt or instructions | `Answerer.instructions`, `Answerer.prompt` | ARCHITECTURE "Prompt" |
+| Passage size | `Chunker.targetSize`, `overlap` | Architecture.md "Passage size"; needs `--rebuild` |
+| Store schema | `Store.schema` and its methods | Architecture.md "Store" section; consider existing databases |
+| Prompt or instructions | `Answerer.instructions`, `Answerer.prompt` | Architecture.md "Prompt" |
 
-When behaviour described in `docs/ARCHITECTURE.md` changes, update it in the same change. `docs/fm-rag-architecture.tex` is the long form; flag to the user when it is out of date rather than regenerating the PDF unasked.
+When behaviour described in `Architecture.md` changes, update it in the same change. `docs/fm-rag-architecture.tex` is the long form; flag to the user when it is out of date rather than regenerating the PDF unasked.
 
 ## Git
 

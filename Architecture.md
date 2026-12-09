@@ -1,12 +1,12 @@
 # Architecture
 
-This document explains how fm-rag is built and why. It is meant for anyone changing the code. For usage, see the [README](../README.md). A longer version with diagrams is [fm-rag-architecture.pdf](fm-rag-architecture.pdf).
+This document explains how fm-rag is built and why. It is meant for anyone changing the code. For usage, see the [README](README.md). A longer version with diagrams is [fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf).
 
 ## Overview
 
 fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple system frameworks:
 
-![fm-rag architecture: the index path writes a per-folder store; the ask path searches it and asks the language model](images/architecture.svg)
+![fm-rag architecture: the index path writes a per-folder store; the ask path searches it and asks the language model](img/architecture.svg)
 
 | Stage | Framework | Type |
 |---|---|---|
@@ -61,7 +61,7 @@ FMRagCLI/FMRag.swift (@main AsyncParsableCommand; FMRagApp's AppModel runs the s
 
 All model access is in `Answerer`. The model is called once per question, through Foundation Models, with no tools and no structured output: plain text in, streamed text out.
 
-![How a question is answered, in six steps from the question to the answer with sources](images/ask-flow.svg)
+![How a question is answered, in six steps from the question to the answer with sources](img/ask-flow.svg)
 
 1. **Choose the model.** `Answerer(backend:)` holds `SystemLanguageModel.default`, and creates `PrivateCloudComputeLanguageModel()` only for `--model private-cloud`. See [Two model backends](#two-model-backends).
 2. **Check availability.** `FMRag.run()` calls `checkAvailability()` before indexing, so an unusable model fails the run early, unless `--index-only`. The app calls it before each question, because the model can be switched in the window.

@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.svg" alt="fm-rag — Private, cited answers from your documents on macOS" width="100%"></p>
+<p align="center"><img src="img/banner.svg" alt="fm-rag — Private, cited answers from your documents on macOS" width="100%"></p>
 
 # fm-rag
 
@@ -93,7 +93,7 @@ swift test
 
 The package has three targets: `FMRagCore` (the library: indexing, store, retrieval, answering), `FMRagCLI` (the `fm-rag` command) and `FMRagApp` (the SwiftUI app). `swift build --product fm-rag` builds only the command and works with the Command Line Tools alone.
 
-The architecture is described in [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf) (source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
+The architecture is described in [Architecture.md](Architecture.md), and at more length in [docs/fm-rag-architecture.pdf](docs/fm-rag-architecture.pdf) (source: [docs/fm-rag-architecture.tex](docs/fm-rag-architecture.tex)).
 
 ## Author and license
 
