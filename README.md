@@ -55,6 +55,14 @@ xattr -d com.apple.quarantine fm-rag-*-macos-arm64/fm-rag   # downloaded binarie
 cp fm-rag-*-macos-arm64/fm-rag /usr/local/bin/
 ```
 
+The release also has the macOS app, `FMRagApp-<tag>-macos-arm64.zip`. Unzip it and move `FMRagApp.app` to `/Applications`. The command-line tool is inside the app; to use that copy, link it into your PATH:
+
+```sh
+ln -s /Applications/FMRagApp.app/Contents/MacOS/fm-rag /usr/local/bin/fm-rag
+```
+
+The prebuilt files are ad-hoc signed, so macOS warns that it can't verify the developer the first time you open the app. Allow it in System Settings → Privacy & Security → Open Anyway, or run `xattr -dr com.apple.quarantine /Applications/FMRagApp.app`.
+
 The prebuilt binary is ad-hoc signed and has no Private Cloud Compute entitlement, so it supports the on-device model only. For `--model private-cloud`, build from source and sign with your own entitled identity.
 
 To build from source:

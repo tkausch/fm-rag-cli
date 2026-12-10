@@ -35,13 +35,15 @@ Sources/FMRagCLI/FMRag.swift @main AsyncParsableCommand: options, validate(), ru
 Sources/FMRagApp/            @main SwiftUI App, AppModel (state + pipeline calls), ContentView
 Support/Info.plist           embedded into both executables so they have a bundle ID
 Support/fm-rag.entitlements  Private Cloud Compute entitlement
+Support/AppIcon.icns         app icon, built from img/app-icon.svg by scripts/make-icon.sh
 Tests/FMRagCoreTests/        Swift Testing (`import Testing`, `@Suite`, `@Test`), `@testable import FMRagCore`
 sample/Bible.pdf             real document for BibleTests (indexer and retriever at size)
 ARCHITECTURE.md              how and why fm-rag is built this way
 paper/                       LaTeX architecture paper + PDF
 img/                         SVG banner and diagrams
 .github/workflows/ci.yml     CI: swift build + swift test on the xcode-27 runner (macOS 27)
-.github/workflows/release.yml on any tag push: test, build arm64 fm-rag, publish a GitHub release
+.github/workflows/release.yml on any tag push: test, run scripts/package-release.sh, publish a GitHub release
+scripts/package-release.sh   builds dist/: fm-rag tarball and FMRagApp.app zip (tool inside), ad-hoc signed
 ```
 
 ## Rules

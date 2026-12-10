@@ -1,9 +1,10 @@
-# Builds the fm-rag command-line tool for Apple silicon when a tag is pushed, and
-# publishes it as a GitHub release named after the tag.
+# Builds the fm-rag command-line tool and FMRagApp.app (with the tool inside) for Apple
+# silicon when a tag is pushed, and publishes them as a GitHub release named after the tag.
+# The packaging is in scripts/package-release.sh, which also runs locally.
 #
-# The binary is ad-hoc signed, without the Private Cloud Compute entitlement: that
-# entitlement needs a signing identity Apple has granted it to, which CI doesn't have.
-# The released binary therefore supports the on-device model only.
+# Both are ad-hoc signed, without the Private Cloud Compute entitlement: that entitlement
+# needs a signing identity Apple has granted it to, which CI doesn't have. The released
+# files therefore support the on-device model only, and Gatekeeper warns on first open.
 name: Release
 
 on:
@@ -26,18 +27,8 @@ jobs:
       - name: Test
         run: swift test
 
-      - name: Build
-        run: swift build -c release --arch arm64 --product fm-rag
-
-      - name: Package
-        run: |
-          bin="$(swift build -c release --arch arm64 --show-bin-path)/fm-rag"
-          codesign --force --sign - "$bin"
-          name="fm-rag-${TAG}-macos-arm64"
-          mkdir -p "dist/$name"
-          cp "$bin" README.md LICENSE "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+      - name: Build and package
+        run: scripts/package-release.sh "$TAG"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -46,4 +37,5 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.tar.gz
+            dist/*.zip
             dist/*.sha256
