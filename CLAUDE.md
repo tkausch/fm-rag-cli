@@ -37,7 +37,8 @@ Support/Info.plist           embedded into both executables so they have a bundl
 Support/fm-rag.entitlements  Private Cloud Compute entitlement
 Support/AppIcon.icns         app icon, built from img/app-icon.svg by scripts/make-icon.sh
 Tests/FMRagCoreTests/        Swift Testing (`import Testing`, `@Suite`, `@Test`), `@testable import FMRagCore`
-sample/Bible.pdf             real document for BibleTests (indexer and retriever at size)
+sample/Bible.pdf             real document for BibleTests (indexer and retriever at size); keep it the only file in sample/
+examples/handbook/           HR policies of a fictional company, used for the README demo (img/demo.gif)
 ARCHITECTURE.md              how and why fm-rag is built this way
 paper/                       LaTeX architecture paper + PDF
 img/                         SVG banner and diagrams

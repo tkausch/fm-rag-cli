@@ -14,10 +14,9 @@ Building a RAG (retrieval-augmented generation) setup usually means uploading yo
 - **No subscription, no API key.** Answers come from Apple's on-device foundation model, which is part of macOS.
 - **No extra search infrastructure.** SQLite's full-text search, built into macOS, does the information retrieval.
 
-For example, questions about `sample/Bible.pdf` (Luther Bible, German), answered on-device:
+For example, questions about the HR policies of a fictional company, [`examples/handbook`](examples/handbook), answered on-device:
 
-<p align="center"><img src="img/demo.gif" alt="fm-rag answering three questions about a German Bible, with cited sources" width="100%"></p>
-<p align="center"><sub><a href="img/demo.mp4">Sharper video (MP4)</a></sub></p>
+<p align="center"><img src="img/demo.gif" alt="fm-rag answering questions about vacation days and sick leave from an HR handbook, with cited sources" width="100%"></p>
 
 ## Features
 
