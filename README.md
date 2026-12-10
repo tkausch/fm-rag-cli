@@ -8,6 +8,9 @@
 
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
+<p align="center"><img src="img/demo.gif" alt="fm-rag answering three questions about a German Bible, with cited sources" width="100%"></p>
+<p align="center"><sub>Questions about <code>sample/Bible.pdf</code> (Luther Bible, German), answered on-device. <a href="img/demo.mp4">Sharper video (MP4)</a></sub></p>
+
 Building a RAG (retrieval-augmented generation) setup usually means uploading your documents to a cloud service, creating embeddings there and paying for a subscription or API usage. fm-rag makes that step unnecessary: start `fm-rag`, give it the path to your project documentation, and ask.
 
 - **Your documents stay on your Mac.** Nothing is uploaded; the index is built locally.
