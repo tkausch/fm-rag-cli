@@ -8,27 +8,16 @@
 
 Ask questions about a folder of documents and get answers with sources, on your Mac, using Apple's Foundation Models.
 
-<p align="center"><img src="img/demo.gif" alt="fm-rag answering three questions about a German Bible, with cited sources" width="100%"></p>
-<p align="center"><sub>Questions about <code>sample/Bible.pdf</code> (Luther Bible, German), answered on-device. <a href="img/demo.mp4">Sharper video (MP4)</a></sub></p>
-
 Building a RAG (retrieval-augmented generation) setup usually means uploading your documents to a cloud service, creating embeddings there and paying for a subscription or API usage. fm-rag makes that step unnecessary: start `fm-rag`, give it the path to your project documentation, and ask.
 
 - **Your documents stay on your Mac.** Nothing is uploaded; the index is built locally.
 - **No subscription, no API key.** Answers come from Apple's on-device foundation model, which is part of macOS.
 - **No extra search infrastructure.** SQLite's full-text search, built into macOS, does the information retrieval.
 
-For example:
+For example, questions about `sample/Bible.pdf` (Luther Bible, German), answered on-device:
 
-```
-$ fm-rag ~/Documents/handbook -q "How many vacation days do I get?"
-Indexing /Users/me/Documents/handbook …
-Index ready in 0.4s: 42 files (0 new, 1 changed, 0 removed, 41 unchanged, 0 unreadable), 318 passages.
-Employees get 25 days of paid vacation per year. Unused days can be carried over until March 31 [1].
-
-Sources:
-  [1] policies/vacation.md, part 1
-      Every employee is entitled to 25 days of paid vacation per calendar year. Unused days can be carried over until March 31 of the following year.
-```
+<p align="center"><img src="img/demo.gif" alt="fm-rag answering three questions about a German Bible, with cited sources" width="100%"></p>
+<p align="center"><sub><a href="img/demo.mp4">Sharper video (MP4)</a></sub></p>
 
 ## Features
 
