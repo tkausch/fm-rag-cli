@@ -149,10 +149,21 @@ struct FMRag: AsyncParsableCommand {
     /// - Throws: Errors from opening or writing the store.
     private func updateIndex(_ directory: URL) async throws -> Store {
         let store = try Store(for: directory)
-        log("Indexing \(directory.path) …")
+        let message = "Indexing \(directory.path) …"
+        // Dots on stdout only on a terminal; with --verbose the indexer logs each file, which
+        // would break up the line.
+        let spinner = verbose ? nil : Spinner.start(message)
+        if spinner == nil { log(message) }
         let started = Date()
-        let report = try await Indexer(root: directory, verbose: verbose)
-            .run(store: store, rebuild: rebuild)
+        let report: Indexer.Report
+        do {
+            report = try await Indexer(root: directory, verbose: verbose)
+                .run(store: store, rebuild: rebuild)
+        } catch {
+            await spinner?.stop()
+            throw error
+        }
+        await spinner?.stop()
         log(String(format: "Index ready in %.1fs: %d files (%d new, %d changed, %d removed, %d unchanged, %d unreadable), %d passages.",
                    Date().timeIntervalSince(started), try store.fileCount, report.added, report.updated,
                    report.removed, report.unchanged, report.skipped, try store.chunkCount))

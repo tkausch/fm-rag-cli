@@ -63,7 +63,7 @@ img/                         SVG banner and diagrams
 - All SQL lives in `Store.swift`; `SQLiteDatabase` knows SQLite, not files or passages. Always bind values with `?`, never interpolate into SQL.
 - All model access lives in `Answerer`. Backend-specific behaviour stays inside `Answerer.Backend` handling.
 - Indexing, the store and retrieval never use the network. Only `--model private-cloud` sends anything off the Mac, and the notices must stay: on stderr in `FMRag.makeAnswerer()`, and under the question field in the app's `ContentView`.
-- CLI: answers go to stdout; progress, verbose output and errors go to stderr (`log(...)`). Exit codes: `0` success, `1` runtime error (`FMRagError`), `64` usage error (`ValidationError` from `validate()`).
+- CLI: answers go to stdout; progress, verbose output and errors go to stderr (`log(...)`). One exception: while indexing, `Spinner` prints `Indexing … ...` with growing dots on stdout, but only when stdout is a terminal and without `--verbose`. Exit codes: `0` success, `1` runtime error (`FMRagError`), `64` usage error (`ValidationError` from `validate()`).
 - Don't remove the `embedInfoPlist` linker settings in `Package.swift`, and keep them off `FMRagCore`. They were added for Core Spotlight; they stay because the Private Cloud Compute entitlement has only been tested with a bundle ID.
 - `AppModel` is `@MainActor @Observable`; long work (indexing, retrieval, generation) runs in the core's nonisolated async functions, not on the main actor.
 
