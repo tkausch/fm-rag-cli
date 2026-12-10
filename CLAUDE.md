@@ -37,7 +37,6 @@ Support/Info.plist           embedded into both executables so they have a bundl
 Support/fm-rag.entitlements  Private Cloud Compute entitlement
 Support/AppIcon.icns         app icon, built from img/app-icon.svg by scripts/make-icon.sh
 Tests/FMRagCoreTests/        Swift Testing (`import Testing`, `@Suite`, `@Test`), `@testable import FMRagCore`
-sample/Bible.pdf             real document for BibleTests (indexer and retriever at size); keep it the only file in sample/
 examples/handbook/           HR policies of a fictional company, used for the README demo (img/demo.gif)
 ARCHITECTURE.md              how and why fm-rag is built this way
 paper/                       LaTeX architecture paper + PDF
@@ -78,7 +77,7 @@ scripts/package-release.sh   builds dist/: fm-rag tarball and FMRagApp.app zip (
 
 **Tests.**
 
-- Use Swift Testing, not XCTest. Tests that touch disk create a fresh temporary folder and remove it; an on-disk store lives in that folder's `.fm-rag`. Never write to a real documents folder (`sample/` included).
+- Use Swift Testing, not XCTest. Tests that touch disk create a fresh temporary folder and remove it; an on-disk store lives in that folder's `.fm-rag`. Never write to a real documents folder (`examples/` included).
 - The language model isn't unit-tested (system service). `Chunker`, `Extractor`, `FileWalker`, `Store` (including `search(_:limit:)`), `SQLiteDatabase` and `Retriever` have tests; new logic there should come with tests.
 
 ## Common changes
