@@ -41,6 +41,7 @@ ARCHITECTURE.md              how and why fm-rag is built this way
 paper/                       LaTeX architecture paper + PDF
 img/                         SVG banner and diagrams
 .github/workflows/ci.yml     CI: swift build + swift test on the xcode-27 runner (macOS 27)
+.github/workflows/release.yml on any tag push: test, build arm64 fm-rag, publish a GitHub release
 ```
 
 ## Rules

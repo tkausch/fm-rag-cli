@@ -47,6 +47,18 @@ Sources:
 
 ## Installation
 
+Each [release](https://github.com/tkausch/fm-rag-cli/releases) has a prebuilt binary for Apple silicon, `fm-rag-<tag>-macos-arm64.tar.gz`:
+
+```sh
+tar -xzf fm-rag-*-macos-arm64.tar.gz
+xattr -d com.apple.quarantine fm-rag-*-macos-arm64/fm-rag   # downloaded binaries are quarantined
+cp fm-rag-*-macos-arm64/fm-rag /usr/local/bin/
+```
+
+The prebuilt binary is ad-hoc signed and has no Private Cloud Compute entitlement, so it supports the on-device model only. For `--model private-cloud`, build from source and sign with your own entitled identity.
+
+To build from source:
+
 ```sh
 git clone https://github.com/tkausch/fm-rag-cli.git
 cd fm-rag-cli
