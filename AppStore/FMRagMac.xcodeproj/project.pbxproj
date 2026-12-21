@@ -1,0 +1,378 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0028CF9720298CE11EAD1F60 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953D5B1DA8C2B483C476B4BC /* AppModel.swift */; };
+		4E275A466095513B2A253B0B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2385AC280281FD373E7B54A /* ContentView.swift */; };
+		56E22009E7FEC7729DD9E71F /* FMRagApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592D8684779BC652339A199A /* FMRagApplication.swift */; };
+		76EAC04C93E359882A84B570 /* FMRagCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1FA4A835A268E13F6A1B5073 /* FMRagCore */; };
+		A89D2B9F902D53B042B1BEA3 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = C18128A72E05E620D3B93B87 /* AppIcon.icns */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		155B6692ED291D9AE95FE474 /* fm-rag-cli */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "fm-rag-cli"; path = ..; sourceTree = SOURCE_ROOT; };
+		592D8684779BC652339A199A /* FMRagApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FMRagApplication.swift; sourceTree = "<group>"; };
+		7B356A1225E44EC46819F149 /* FMRagMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FMRagMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		953D5B1DA8C2B483C476B4BC /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		C18128A72E05E620D3B93B87 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		D2385AC280281FD373E7B54A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B8B3C7BC887445A51B8C62E5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				76EAC04C93E359882A84B570 /* FMRagCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		84D5620FFDA0C769691C8002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7B356A1225E44EC46819F149 /* FMRagMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8B272B2732526F8601D5C1B5 = {
+			isa = PBXGroup;
+			children = (
+				A42EB157746FFFAE347365B6 /* FMRagApp */,
+				D871A60DC0F60B3AFCA087D7 /* Packages */,
+				9637BE91D15DECFC3CB6EE65 /* Support */,
+				84D5620FFDA0C769691C8002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9637BE91D15DECFC3CB6EE65 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				C18128A72E05E620D3B93B87 /* AppIcon.icns */,
+			);
+			name = Support;
+			path = ../Support;
+			sourceTree = "<group>";
+		};
+		A42EB157746FFFAE347365B6 /* FMRagApp */ = {
+			isa = PBXGroup;
+			children = (
+				953D5B1DA8C2B483C476B4BC /* AppModel.swift */,
+				D2385AC280281FD373E7B54A /* ContentView.swift */,
+				592D8684779BC652339A199A /* FMRagApplication.swift */,
+			);
+			name = FMRagApp;
+			path = ../Sources/FMRagApp;
+			sourceTree = "<group>";
+		};
+		D871A60DC0F60B3AFCA087D7 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				155B6692ED291D9AE95FE474 /* fm-rag-cli */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		504793070F8FFD4F9C247A7F /* FMRagMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D92D708FF76E19E7C7E85B79 /* Build configuration list for PBXNativeTarget "FMRagMac" */;
+			buildPhases = (
+				10F49564A5951694AA3C671B /* Sources */,
+				8077B71C877EDD928816432F /* Resources */,
+				B8B3C7BC887445A51B8C62E5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FMRagMac;
+			packageProductDependencies = (
+				1FA4A835A268E13F6A1B5073 /* FMRagCore */,
+			);
+			productName = FMRagMac;
+			productReference = 7B356A1225E44EC46819F149 /* FMRagMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		261C9A32937D3F8CD3D6CE99 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					504793070F8FFD4F9C247A7F = {
+						DevelopmentTeam = Y7R5N52YDS;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 04A29A501359ADC7A7B3DAF0 /* Build configuration list for PBXProject "FMRagMac" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 8B272B2732526F8601D5C1B5;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				DD8271C4B4C095964B80D1FA /* XCLocalSwiftPackageReference ".." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 84D5620FFDA0C769691C8002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				504793070F8FFD4F9C247A7F /* FMRagMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8077B71C877EDD928816432F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A89D2B9F902D53B042B1BEA3 /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		10F49564A5951694AA3C671B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0028CF9720298CE11EAD1F60 /* AppModel.swift in Sources */,
+				4E275A466095513B2A253B0B /* ContentView.swift in Sources */,
+				56E22009E7FEC7729DD9E71F /* FMRagApplication.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5B2A3B4E344AF68326D862A1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../Support/FMRagApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "fm-rag";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "li.kausch.fm-rag";
+				PRODUCT_NAME = "fm-rag";
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		D349C17E18E0DE0D18F1A001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../Support/FMRagApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "fm-rag";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "li.kausch.fm-rag";
+				PRODUCT_NAME = "fm-rag";
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		E01B176ABD8E98D27EC93C60 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = Y7R5N52YDS;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F0462BC7CCCA33B94E74E637 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = Y7R5N52YDS;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		04A29A501359ADC7A7B3DAF0 /* Build configuration list for PBXProject "FMRagMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F0462BC7CCCA33B94E74E637 /* Debug */,
+				E01B176ABD8E98D27EC93C60 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D92D708FF76E19E7C7E85B79 /* Build configuration list for PBXNativeTarget "FMRagMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D349C17E18E0DE0D18F1A001 /* Debug */,
+				5B2A3B4E344AF68326D862A1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		DD8271C4B4C095964B80D1FA /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1FA4A835A268E13F6A1B5073 /* FMRagCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FMRagCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 261C9A32937D3F8CD3D6CE99 /* Project object */;
+}

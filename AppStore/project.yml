@@ -1,0 +1,44 @@
+# XcodeGen spec for the Mac App Store build of the app. Regenerate with
+# `cd AppStore && xcodegen generate`; open AppStore/FMRagMac.xcodeproj.
+#
+# The Swift package stays the source of truth for the code: this project only compiles
+# Sources/FMRagApp and links FMRagCore from the package one folder up. The project is in
+# its own folder so its scheme names don't clash with the package's.
+name: FMRagMac
+options:
+  bundleIdPrefix: li.kausch
+  deploymentTarget:
+    macOS: "27.0"
+packages:
+  fm-rag:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Apple Developer team used for signing.
+    DEVELOPMENT_TEAM: Y7R5N52YDS
+targets:
+  FMRagMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../Sources/FMRagApp
+      - path: ../Support/AppIcon.icns
+        buildPhase: resources
+    dependencies:
+      - package: fm-rag
+        product: FMRagCore
+    settings:
+      base:
+        PRODUCT_NAME: fm-rag
+        PRODUCT_BUNDLE_IDENTIFIER: li.kausch.fm-rag
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: ../Support/FMRagApp.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: fm-rag
+        INFOPLIST_FILE: Info.plist
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

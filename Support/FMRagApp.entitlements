@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Required for the Mac App Store. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- The user picks the folder; the index is written to <folder>/.fm-rag. -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <!-- Not added: com.apple.developer.private-cloud-compute (--model private-cloud).
+         Apple must grant it to the team first, and the provisioning profile must include it.
+         Add it here once it is granted. -->
+</dict>
+</plist>
