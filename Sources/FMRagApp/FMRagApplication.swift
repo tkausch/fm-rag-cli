@@ -15,6 +15,7 @@ struct FMRagApplication: App {
         Window("fm-rag", id: "main") {
             ContentView()
         }
+        .defaultSize(width: 860, height: 680)
     }
 }
 

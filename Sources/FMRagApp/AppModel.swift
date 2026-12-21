@@ -28,8 +28,12 @@ final class AppModel {
     private(set) var isAnswering = false
     /// The model that writes the answers.
     var backend: Answerer.Backend = .onDevice
-    /// The question field's text.
+    /// The question field's text; cleared when the question is asked.
     var question = ""
+    /// The question the current answer belongs to; `nil` before the first question.
+    private(set) var askedQuestion: String?
+    /// The number of files and passages in the open folder's index; `nil` until it is ready.
+    private(set) var indexSize: (files: Int, passages: Int)?
     /// The answer so far.
     private(set) var answer = ""
     /// The keywords the last question was searched for, and how many passages they found;
@@ -55,6 +59,9 @@ final class AppModel {
         Task { await open(URL(filePath: path)) }
     }
 
+    /// Whether the open folder's index is ready to be asked about.
+    var isReady: Bool { retriever != nil }
+
     /// Whether a question can be asked now: the index is ready, nothing is running, and the
     /// question isn't empty.
     var canAsk: Bool {
@@ -72,6 +79,8 @@ final class AppModel {
         self.folder = folder
         UserDefaults.standard.set(folder.path, forKey: Self.folderKey)
         retriever = nil
+        indexSize = nil
+        askedQuestion = nil
         answer = ""
         sources = []
         search = nil
@@ -86,8 +95,10 @@ final class AppModel {
             let report = try await Indexer(root: folder).run(store: store, rebuild: rebuild)
             guard try store.chunkCount > 0 else { throw FMRagError("No readable documents found in \(folder.path).") }
             retriever = Retriever(store: store)
+            let size = (files: try store.fileCount, passages: try store.chunkCount)
+            indexSize = size
             status = String(format: "%d files, %d passages. Indexed in %.1fs: %d new, %d changed, %d removed, %d unreadable.",
-                            try store.fileCount, try store.chunkCount, Date().timeIntervalSince(started),
+                            size.files, size.passages, Date().timeIntervalSince(started),
                             report.added, report.updated, report.removed, report.skipped)
         } catch {
             self.error = error.localizedDescription
@@ -103,6 +114,8 @@ final class AppModel {
         guard canAsk, let retriever else { return }
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let answerer = Answerer(backend: backend)
+        askedQuestion = question
+        self.question = ""
         answer = ""
         sources = []
         search = nil

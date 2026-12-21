@@ -65,7 +65,7 @@ swift build -c release
 cp .build/release/fm-rag /usr/local/bin/
 ```
 
-There is also a small macOS app over the same index: choose a folder, ask, and click a source to open it. Build and start it with Xcode's toolchain (SwiftUI's macros aren't in the Command Line Tools):
+There is also a small macOS app over the same index: choose or drop a folder, ask, click a citation to jump to its source, and open the source file. Build and start it with Xcode's toolchain (SwiftUI's macros aren't in the Command Line Tools):
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift run FMRagApp
