@@ -32,7 +32,7 @@ For example, questions about the HR policies of a fictional company, [`examples/
 
 ## Requirements
 
-- macOS 27 or later on Apple silicon
+- macOS 27 or later on Apple silicon; for the iPhone app, iOS 27 or later
 - Apple Intelligence turned on, with the model downloaded
 - Swift 6.2 or later to build
 
@@ -71,6 +71,14 @@ There is also a small macOS app over the same index: choose or drop a folder, as
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift run FMRagApp
 ```
 
+### iPhone app
+
+`FMRagPhone` does the same on an iPhone with iOS 27 and Apple Intelligence: choose a folder in Files, ask, tap a citation to jump to its source, and tap the source to read the document. The folder can be on the iPhone or in iCloud Drive, and is reopened at the next launch. Its index is kept in the folder, as on the Mac, so a folder in iCloud Drive that was indexed on one device is updated on the other rather than indexed from scratch.
+
+SwiftPM can't build iPhone apps, so it is a target of the Xcode project. Open `AppStore/FMRagMac.xcodeproj`, choose the `FMRagPhone` scheme and your iPhone, set your team under Signing & Capabilities, and run.
+
+The iPhone app reads the same formats as the Mac except old binary Word files (`.doc`); save those as `.docx`.
+
 ## Usage
 
 ```sh
@@ -106,7 +114,7 @@ swift build     # if it fails with "SwiftUIMacros" or "TestingMacros not found",
 swift test
 ```
 
-The package has three targets: `FMRagCore` (the library: indexing, store, retrieval, answering), `FMRagCLI` (the `fm-rag` command) and `FMRagApp` (the SwiftUI app). `swift build --product fm-rag` builds only the command and works with the Command Line Tools alone.
+The package has three targets, and the iPhone app is a target of the Xcode project in `AppStore/`. The package's targets are: `FMRagCore` (the library: indexing, store, retrieval, answering), `FMRagCLI` (the `fm-rag` command) and `FMRagApp` (the SwiftUI app). `swift build --product fm-rag` builds only the command and works with the Command Line Tools alone.
 
 The architecture is described in [ARCHITECTURE.md](ARCHITECTURE.md), and at more length in [paper/fm-rag-architecture.pdf](paper/fm-rag-architecture.pdf) (source: [paper/fm-rag-architecture.tex](paper/fm-rag-architecture.tex)).
 
