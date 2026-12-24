@@ -1,4 +1,4 @@
-# Builds all targets and runs the tests on every push and pull request to main.
+# Builds all targets and the iPhone app and runs the tests on every push and pull request to main.
 name: CI
 
 on:
@@ -20,3 +20,8 @@ jobs:
         run: swift build
       - name: Test
         run: swift test
+      # The iPhone app is a target of the Xcode project, not of the package.
+      - name: Build iPhone app
+        run: >
+          xcodebuild -project AppStore/FMRagMac.xcodeproj -scheme FMRagPhone
+          -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

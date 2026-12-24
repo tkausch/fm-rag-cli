@@ -11,7 +11,7 @@ fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple s
 | Stage | Framework | Type |
 |---|---|---|
 | File discovery | Foundation (`FileManager`) | `FileWalker` |
-| Text extraction | PDFKit, AppKit (`NSAttributedString`), Foundation | `Extractor` |
+| Text extraction | PDFKit, AppKit (`NSAttributedString`), Foundation; on iOS also Compression | `Extractor`; on iOS also `OfficeText`, `HTMLText` |
 | Passage splitting | NaturalLanguage (`NLTokenizer`: paragraphs, sentences, words) | `Chunker` |
 | Index sync (changed files only) | Foundation | `Indexer` |
 | Indexed files, passage text, full-text search and ranking | SQLite (`libsqlite3`, FTS5 with BM25) | `Store`, `SQLiteDatabase` |
@@ -20,17 +20,18 @@ fm-rag is a retrieval-augmented generation (RAG) pipeline that uses only Apple s
 
 ### Targets
 
-The package has three targets. All of the pipeline above lives in the library; the two executables are thin front ends over it.
+The package has three targets, and the Xcode project in `AppStore/` adds the iPhone app. All of the pipeline above lives in the library; the front ends are thin.
 
 | Target | Kind | Contents | Depends on |
 |---|---|---|---|
 | `FMRagCore` | library | `Sources/FMRagCore/`: everything in the table above, plus `FMRagError` | system frameworks only |
 | `FMRagCLI` | executable, product `fm-rag` | `Sources/FMRagCLI/FMRag.swift`: options, validation, printing to stdout/stderr | `FMRagCore`, swift-argument-parser |
 | `FMRagApp` | executable, product `FMRagApp` | `Sources/FMRagApp/`: a SwiftUI window (`ContentView`) over `AppModel`, which runs the same steps as the CLI | `FMRagCore`, SwiftUI |
+| `FMRagPhone` | iOS app, target of `AppStore/FMRagMac.xcodeproj` | `Sources/FMRagPhone/`: the iPhone's views (`PhoneView`), compiled together with `Sources/FMRagApp/Shared/` | `FMRagCore`, SwiftUI |
 
 `FMRagCore` never prints answers and knows nothing about the command line: `Answerer.answer` returns the passages it used and an `AsyncThrowingStream` of the text, and each front end shows it its own way. The core's public API is what the front ends need: `Store`, `Indexer`, `Retriever`, `Answerer` and `FMRagError`. `FileWalker`, `Extractor`, `Chunker` and `SQLiteDatabase` stay internal, and the tests reach them with `@testable import FMRagCore`.
 
-Both executables open the same store, in the folder's `.fm-rag/`, so a folder indexed by one is up to date for the other.
+All front ends open the same store, in the folder's `.fm-rag/`, so a folder indexed by one is up to date for the other.
 
 Data flow of one run:
 
@@ -189,6 +190,20 @@ An executable built by SwiftPM has no bundle identifier. `Package.swift` passes 
 ```
 
 `Bundle.main` then reports `CFBundleIdentifier = li.kausch.fm-rag` in both. It was added because Core Spotlight rejects callers without one. fm-rag no longer uses Core Spotlight, but the flags stay: the signed binary with the Private Cloud Compute entitlement has only been tested with them. The flags are `unsafeFlags`, which SwiftPM only accepts in a root package. They are set only on the executables, so the `FMRagCore` library has none and another package could depend on it.
+
+### iPhone app
+
+The iPhone app is a separate target with its own views, because the Mac's window, Finder and drag-and-drop code has no counterpart there. What isn't specific to a platform is in `Sources/FMRagApp/Shared/` and compiled into both apps: `AppModel`, `LastFolder`, the answer text with its citation links, and small components. It is a shared folder rather than a library so that nothing has to be `public` for the Xcode project's sake.
+
+SwiftPM can't build an iOS app bundle, so the target is defined in `AppStore/project.yml` (XcodeGen) next to the Mac App Store app. `Package.swift` lists iOS only so that `FMRagCore` can be linked.
+
+Three things differ from the Mac:
+
+- **Folder access.** An iOS app may only read a folder outside its container through a security-scoped URL from the folder picker. `AppModel` holds access for as long as the folder is open, and `LastFolder` saves a bookmark, because a path gives no access after a relaunch.
+- **Text extraction.** On iOS, `NSAttributedString` doesn't read Word or OpenDocument files, and it reads HTML through WebKit, on the main thread only and with network access. `OfficeText` (over `ZipArchive`) and `HTMLText` read these formats instead. They are compiled on the Mac too, where the tests compare them with documents written by AppKit, but the Mac keeps using `NSAttributedString`. The old binary `.doc` format isn't supported on iOS.
+- **Interruptions.** iOS suspends an app soon after it leaves the screen. The app keeps the screen on while indexing. If it is interrupted anyway, files already committed stay indexed, and the next run continues with the rest.
+
+A folder in iCloud Drive can be used from the Mac and the iPhone, but not at the same time: iCloud syncs the index as an ordinary file and doesn't merge changes. If an index is damaged that way, delete `.fm-rag` and index again.
 
 ### One index per folder
 

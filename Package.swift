@@ -16,7 +16,8 @@ let embedInfoPlist: [LinkerSetting] = [
 
 let package = Package(
     name: "fm-rag",
-    platforms: [.macOS("27.0")],
+    // iOS is only for FMRagCore, which the iPhone app (AppStore/project.yml) links.
+    platforms: [.macOS("27.0"), .iOS("27.0")],
     products: [
         .library(name: "FMRagCore", targets: ["FMRagCore"]),
         .executable(name: "fm-rag", targets: ["FMRagCLI"]),

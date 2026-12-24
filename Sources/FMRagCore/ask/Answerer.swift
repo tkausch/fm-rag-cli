@@ -11,7 +11,7 @@ import FoundationModels
 /// ``Retriever`` and is responsible for four things:
 ///
 /// 1. **Model choice.** ``Backend`` selects `SystemLanguageModel.default` (``Backend/onDevice``,
-///    nothing leaves the Mac) or `PrivateCloudComputeLanguageModel` (``Backend/privateCloud``,
+///    nothing leaves the device) or `PrivateCloudComputeLanguageModel` (``Backend/privateCloud``,
 ///    the prompt is sent to Apple's servers). The cloud model is only created when it's selected.
 /// 2. **Availability.** ``checkAvailability()`` turns the selected model's availability state
 ///    into a readable ``FMRagError`` before any work is done: for the on-device model
@@ -66,7 +66,7 @@ import FoundationModels
 public struct Answerer: Sendable {
     /// Which language model generates the answers.
     public enum Backend: String, CaseIterable, Sendable {
-        /// Apple's on-device model (`SystemLanguageModel.default`). Nothing leaves the Mac.
+        /// Apple's on-device model (`SystemLanguageModel.default`). Nothing leaves the device.
         case onDevice = "on-device"
         /// Apple's server model on Private Cloud Compute (`PrivateCloudComputeLanguageModel`).
         /// The question and the retrieved passages are sent to Apple's servers.
@@ -90,6 +90,25 @@ public struct Answerer: Sendable {
         self.cloud = backend == .privateCloud ? PrivateCloudComputeLanguageModel() : nil
     }
 
+    /// What the system's settings app is called, for messages.
+    private static let settingsName: String = {
+        #if os(macOS)
+        return "System Settings"
+        #else
+        return "Settings"
+        #endif
+    }()
+
+    /// How the user switches to the on-device model, for messages. The iPhone app has no
+    /// command line to give `--model` to.
+    private static let useOnDevice: String = {
+        #if os(macOS)
+        return "Use --model on-device"
+        #else
+        return "Choose the on-device model"
+        #endif
+    }()
+
     /// The system instructions: answer only from the passages, cite them, admit gaps.
     public static let instructions = """
         You answer the user's question using only the numbered context passages you are given. \
@@ -105,21 +124,21 @@ public struct Answerer: Sendable {
     /// For Private Cloud Compute, also logs a note on stderr when the usage quota is close
     /// to its limit.
     ///
-    /// - Throws: ``FMRagError`` if the model is unavailable on this Mac or, for Private
+    /// - Throws: ``FMRagError`` if the model is unavailable on this device or, for Private
     ///   Cloud Compute, its usage quota is used up.
     public func checkAvailability() throws {
         switch backend {
         case .onDevice:
             if case .unavailable(let reason) = onDevice.availability {
                 throw FMRagError("The on-device foundation model is unavailable: \(reason). " +
-                               "Make sure Apple Intelligence is enabled in System Settings.")
+                               "Make sure Apple Intelligence is enabled in \(Self.settingsName).")
             }
         case .privateCloud:
             guard let cloud else { return }
             if case .unavailable(let reason) = cloud.availability {
                 throw FMRagError("The Private Cloud Compute model is unavailable: \(reason). " +
                                "It needs Apple Intelligence and an internet connection. " +
-                               "Use --model on-device to answer locally.")
+                               "\(Self.useOnDevice) to answer locally.")
             }
             let quota = cloud.quotaUsage
             if quota.isLimitReached {
@@ -270,18 +289,18 @@ public struct Answerer: Sendable {
                 This binary is not allowed to use Private Cloud Compute. Apple requires the managed \
                 entitlement com.apple.developer.private-cloud-compute, which must be requested from Apple \
                 and signed into the binary with a matching provisioning profile (see "Private Cloud Compute" \
-                in the README). Use --model on-device to answer locally.
+                in the README). \(Self.useOnDevice) to answer locally.
                 """
         }
         switch error as? PrivateCloudComputeLanguageModel.Error {
         case nil:
             return nil
         case .networkFailure:
-            return "Could not reach Private Cloud Compute. Check your internet connection, or use --model on-device."
+            return "Could not reach Private Cloud Compute. Check your internet connection. \(useOnDevice) to answer locally."
         case .quotaLimitReached(let limit):
             return quotaReachedMessage(resetDate: limit.resetDate)
         case .serviceUnavailable:
-            return "Private Cloud Compute is temporarily unavailable. Try again later, or use --model on-device."
+            return "Private Cloud Compute is temporarily unavailable. Try again later. \(useOnDevice) to answer locally."
         case let error?:
             return error.localizedDescription
         }
@@ -290,7 +309,7 @@ public struct Answerer: Sendable {
     /// The message for a used-up Private Cloud Compute quota, with the reset time if known.
     private static func quotaReachedMessage(resetDate: Date?) -> String {
         let reset = resetDate.map { " It resets \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
-        return "The Private Cloud Compute usage limit is reached.\(reset) Use --model on-device to answer locally."
+        return "The Private Cloud Compute usage limit is reached.\(reset) \(Self.useOnDevice) to answer locally."
     }
 
     /// The prompt: the question, the numbered passages with their file paths, and the

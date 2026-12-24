@@ -1,7 +1,11 @@
-import AppKit
 import Foundation
 import PDFKit
 import UniformTypeIdentifiers
+#if canImport(AppKit)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// Reads the plain text out of documents on disk, whatever their format.
 ///
@@ -16,8 +20,8 @@ import UniformTypeIdentifiers
 /// - ``extract(_:)`` opens a file and returns its text. ``Indexer`` calls it for each
 ///   new or changed file and hands the result to ``Chunker``.
 ///
-/// Both only use Apple frameworks (PDFKit, AppKit, UniformTypeIdentifiers); nothing is sent
-/// anywhere.
+/// Both only use Apple frameworks (PDFKit, AppKit or UIKit, UniformTypeIdentifiers); nothing is
+/// sent anywhere.
 ///
 /// ## Formats
 ///
@@ -39,6 +43,14 @@ import UniformTypeIdentifiers
 /// rendered text, without tags. A rich-text file whose content doesn't match its extension
 /// (a `.docx` that is really plain text) is read as plain text by `NSAttributedString`.
 ///
+/// ### On iOS
+///
+/// There, `NSAttributedString` reads RTF but no office formats, and reads HTML only on the main
+/// thread. ``OfficeText`` therefore reads `docx` and `odt`, and ``HTMLText`` reads `html`, `htm`
+/// and `webarchive`. The old binary `doc` format isn't supported on iOS, and a `docx` or `odt`
+/// that isn't really one has no text. The wording is the same as on the Mac, but white space can
+/// differ slightly.
+///
 /// Plain text is decoded with encoding detection (UTF-8, UTF-16 and
 /// others). If that fails, it is read as ISO Latin-1, which accepts any byte sequence, so
 /// legacy files still produce text, at worst with a few wrong accented characters.
@@ -53,7 +65,7 @@ import UniformTypeIdentifiers
 /// ## Adding a format
 ///
 /// For another plain-text format, add its extension to `textExtensions`. For a format
-/// `NSAttributedString` can read, add it to `richExtensions`. For any other binary format,
+/// `NSAttributedString` can read, add it to `richExtensions` and check `richText(_:_:)` for iOS. For any other binary format,
 /// add a branch to ``extract(_:)`` that returns its text, and the extension to
 /// ``canExtract(_:)``. Nothing else needs to change: files that weren't readable before
 /// aren't in the store, so the next run indexes them without `--rebuild`.
@@ -87,10 +99,16 @@ enum Extractor {
         "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd", "sql", "css", "scss", "sass", "less", "vue",
         "svelte", "ipynb",
     ]
-    /// Formats `NSAttributedString` can read: rich text, Word, OpenDocument and web pages.
+    /// Formats `richText(_:_:)` can read: rich text, Word, OpenDocument and web pages.
+    #if canImport(AppKit)
     private static let richExtensions: Set<String> = [
         "rtf", "rtfd", "doc", "docx", "odt", "html", "htm", "webarchive",
     ]
+    #else
+    private static let richExtensions: Set<String> = [
+        "rtf", "docx", "odt", "html", "htm", "webarchive",
+    ]
+    #endif
 
     /// Whether `url` has an extension fm-rag can read text from.
     ///
@@ -124,13 +142,33 @@ enum Extractor {
         if ext == "pdf" {
             text = PDFDocument(url: url)?.string
         } else if richExtensions.contains(ext) {
-            text = try? NSAttributedString(url: url, options: [:], documentAttributes: nil).string
+            text = richText(url, ext)
         } else {
             text = readPlainText(url)
         }
         guard let text else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Reads a file with one of `richExtensions`; `ext` is its lowercased extension.
+    /// Returns `nil` when it can't be read.
+    private static func richText(_ url: URL, _ ext: String) -> String? {
+        #if canImport(AppKit)
+        return try? NSAttributedString(url: url, options: [:], documentAttributes: nil).string
+        #else
+        if ext == "rtf" {
+            return try? NSAttributedString(url: url, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                           documentAttributes: nil).string
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        switch ext {
+        case "docx": return OfficeText.docx(data)
+        case "odt": return OfficeText.odt(data)
+        case "webarchive": return HTMLText.webarchive(data)
+        default: return HTMLText.text(from: data)
+        }
+        #endif
     }
 
     /// Reads a text file, detecting its encoding, with ISO Latin-1 as the fallback.

@@ -14,7 +14,10 @@ import Observation
 ///
 /// The class is on the main actor because SwiftUI reads it. The long work (indexing,
 /// retrieval, generation) runs in the core's nonisolated async functions, so the window
-/// stays responsive. The last folder is saved in `UserDefaults` and reopened at launch.
+/// stays responsive. The last folder is saved by ``LastFolder`` and reopened at launch.
+///
+/// The Mac app and the iPhone app both use this class. On iOS a folder outside the app may only
+/// be read while access to it is held, so the model holds it for as long as the folder is open.
 @MainActor
 @Observable
 final class AppModel {
@@ -48,15 +51,14 @@ final class AppModel {
     private var retriever: Retriever?
     /// The answer being generated, kept so ``stop()`` can cancel it.
     private var answerTask: Task<Void, Never>?
-    /// The `UserDefaults` key for the last opened folder.
-    private static let folderKey = "lastFolder"
+    /// The URL whose security-scoped access is held for the open folder, exactly as the system
+    /// gave it; `nil` when the folder needs none.
+    private var accessedURL: URL?
 
     /// Reopens the folder from the last session, if it still exists.
     init() {
-        guard let path = UserDefaults.standard.string(forKey: Self.folderKey) else { return }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else { return }
-        Task { await open(URL(filePath: path)) }
+        guard let url = LastFolder.load() else { return }
+        Task { await open(url) }
     }
 
     /// Whether the open folder's index is ready to be asked about.
@@ -76,9 +78,10 @@ final class AppModel {
     func open(_ url: URL, rebuild: Bool = false) async {
         guard !isIndexing else { return }
         let folder = url.standardizedFileURL
-        self.folder = folder
-        UserDefaults.standard.set(folder.path, forKey: Self.folderKey)
         retriever = nil
+        if !rebuild { holdAccess(to: url) }   // a rebuild is of the folder already open
+        self.folder = folder
+        if !rebuild { LastFolder.save(url) }
         indexSize = nil
         askedQuestion = nil
         answer = ""
@@ -104,6 +107,17 @@ final class AppModel {
             self.error = error.localizedDescription
             status = "The index could not be built."
         }
+    }
+
+    /// Starts access to the folder at `url` and ends access to the previous one.
+    ///
+    /// Folders the user picks, or that come from a bookmark, are security-scoped on iOS. For any
+    /// other URL starting access fails, which is fine: it is then readable without it, or
+    /// opening the store reports the error.
+    private func holdAccess(to url: URL) {
+        let previous = accessedURL
+        accessedURL = url.startAccessingSecurityScopedResource() ? url : nil
+        previous?.stopAccessingSecurityScopedResource()
     }
 
     /// Answers ``question`` with the selected model.
