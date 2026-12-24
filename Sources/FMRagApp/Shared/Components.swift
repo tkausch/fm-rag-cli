@@ -7,7 +7,7 @@ struct KeywordsView: View {
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            Label("\(passages) passages", systemImage: "magnifyingglass")
+            Label(passages == 1 ? "1 passage" : "\(passages) passages", systemImage: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .padding(.trailing, 4)
             if keywords.isEmpty {
