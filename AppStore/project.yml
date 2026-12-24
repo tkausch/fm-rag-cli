@@ -1,14 +1,16 @@
-# XcodeGen spec for the Mac App Store build of the app. Regenerate with
+# XcodeGen spec for the App Store builds: the Mac app (FMRagMac) and the iPhone app
+# (FMRagPhone). Regenerate with
 # `cd AppStore && xcodegen generate`; open AppStore/FMRagMac.xcodeproj.
 #
 # The Swift package stays the source of truth for the code: this project only compiles
-# Sources/FMRagApp and links FMRagCore from the package one folder up. The project is in
-# its own folder so its scheme names don't clash with the package's.
+# Sources/FMRagApp and Sources/FMRagPhone and links FMRagCore from the package one folder up.
+# The project is in its own folder so its scheme names don't clash with the package's.
 name: FMRagMac
 options:
   bundleIdPrefix: li.kausch
   deploymentTarget:
     macOS: "27.0"
+    iOS: "27.0"
 packages:
   fm-rag:
     path: ..
@@ -42,3 +44,29 @@ targets:
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+  # The iPhone app: its own views over the AppModel and components it shares with the Mac app.
+  # The same bundle ID as the Mac app makes them one app in the App Store (universal purchase).
+  FMRagPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../Sources/FMRagPhone
+      - path: ../Sources/FMRagApp/Shared
+    dependencies:
+      - package: fm-rag
+        product: FMRagCore
+    settings:
+      base:
+        PRODUCT_NAME: fm-rag
+        PRODUCT_BUNDLE_IDENTIFIER: li.kausch.fm-rag
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: fm-rag
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
